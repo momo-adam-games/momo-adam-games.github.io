@@ -1,0 +1,138 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<title>مدينتي</title>
+<style>
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent;user-select:none;-webkit-user-select:none}
+html,body{margin:0;height:100%;background:#1b2a3a;overflow:hidden;touch-action:none;font-family:system-ui,sans-serif;color:#fff}
+#top{position:fixed;top:0;left:0;right:0;display:flex;justify-content:space-around;padding:calc(env(safe-area-inset-top) + 6px) 4px 6px;background:#0d1822e6;font-size:14px;z-index:5}
+#top div{text-align:center}#top b{display:block;font-size:16px}
+#c{position:fixed;top:0;left:0;width:100%;height:100%}
+#bar{position:fixed;bottom:0;left:0;right:0;background:#0d1822f2;padding:6px 4px calc(env(safe-area-inset-bottom) + 6px);z-index:5}
+#msg{text-align:center;font-size:13px;min-height:18px;color:#ffd98a;padding-bottom:4px}
+#tools{display:flex;gap:4px}
+.t{flex:1;padding:6px 0;border:2px solid #2d4257;border-radius:10px;background:#16293a;color:#fff;font-size:12px;text-align:center}
+.t i{display:block;font-style:normal;font-size:22px}.t small{color:#9fc;font-size:11px}
+.t.on{border-color:#ffd24a;background:#2b4660}
+#zoom{position:fixed;left:8px;top:70px;display:flex;flex-direction:column;gap:6px;z-index:5}
+#zoom button{width:42px;height:42px;font-size:22px;border-radius:50%;border:0;background:#0d1822cc;color:#fff}
+</style></head><body>
+<div id="top"><div><b id="money">0</b></div><div>السكان<b id="pop">0</b></div><div>وظائف<b id="jobs">0</b></div><div>كهرباء<b id="pw">0</b></div><div>يوم<b id="day">1</b></div></div>
+<canvas id="c"></canvas>
+<div id="zoom"><button id="zi">+</button><button id="zo">−</button><button id="rs">↺</button></div>
+<div id="bar"><div id="msg">اختار حاجة من تحت واضغط على الأرض</div><div id="tools"></div></div>
+<script>
+const N=12, TW=64, TH=32;
+const TOOLS=[
+ {id:'road',n:'طريق',e:'#555',c:10},
+ {id:'house',n:'بيت',e:'#e0775a',c:50},
+ {id:'shop',n:'محل',e:'#58a7e0',c:100},
+ {id:'fact',n:'مصنع',e:'#aaa',c:150},
+ {id:'power',n:'كهرباء',e:'#ffd24a',c:300},
+ {id:'bull',n:'هدم',e:'#d33',c:0}
+];
+let S;
+function fresh(){return {money:1000,day:1,grid:Array.from({length:N},()=>Array(N).fill(null)),pop:0}}
+function load(){try{const s=JSON.parse(localStorage.getItem('city1'));if(s&&s.grid&&s.grid.length==N)return s}catch(e){}return fresh()}
+S=load();
+let tool='road',cam={x:0,y:0,z:1};
+const cv=document.getElementById('c'),ctx=cv.getContext('2d');
+let W,H,dpr;
+function resize(){dpr=window.devicePixelRatio||1;W=innerWidth;H=innerHeight;cv.width=W*dpr;cv.height=H*dpr;draw()}
+addEventListener('resize',resize);
+function resetCam(){cam.z=Math.min(1,W/(N*TW*1.0));cam.x=0;cam.y=0}
+// tools UI
+const tb=document.getElementById('tools');
+TOOLS.forEach(t=>{const b=document.createElement('div');b.className='t'+(t.id==tool?' on':'');b.innerHTML=`<i style="display:block;width:22px;height:22px;margin:0 auto 3px;border-radius:5px;background:${t.e}"></i>${t.n}<br><small>${t.c?t.c+'$':'مجاني'}</small>`;b.onclick=()=>{tool=t.id;[...tb.children].forEach(x=>x.classList.remove('on'));b.classList.add('on');say(t.n)};t._el=b;tb.appendChild(b)});
+function say(m){document.getElementById('msg').textContent=m}
+// geometry
+function toScreen(i,j){return {x:(i-j)*TW/2,y:(i+j)*TH/2}}
+function origin(){return {x:W/2+cam.x,y:H*0.42-(N*TH/2)*cam.z+cam.y}}
+function w2s(i,j){const p=toScreen(i,j),o=origin();return {x:o.x+p.x*cam.z,y:o.y+p.y*cam.z}}
+function s2w(x,y){const o=origin();const px=(x-o.x)/cam.z,py=(y-o.y)/cam.z;
+ // tile (i,j) top corner at toScreen(i,j); center at +TH/2
+ const a=px/(TW/2),b=(py-TH/2)/(TH/2); // a=i-j ; b=i+j
+ const i=Math.round((a+b)/2),j=Math.round((b-a)/2);return {i,j}}
+// sim
+function sim(){
+ const g=S.grid;let pop=0,jobs=0,income=0,upkeep=0,powerCap=0,powerUse=0;
+ const roadAdj=(i,j)=>[[1,0],[-1,0],[0,1],[0,-1]].some(([a,b])=>g[i+a]&&g[i+a][j+b]&&g[i+a][j+b].t=='road');
+ const plants=[];
+ for(let i=0;i<N;i++)for(let j=0;j<N;j++){const c=g[i][j];if(c&&c.t=='power')plants.push([i,j])}
+ const powered=(i,j)=>plants.some(([a,b])=>Math.abs(a-i)+Math.abs(b-j)<=7);
+ for(let i=0;i<N;i++)for(let j=0;j<N;j++){const c=g[i][j];if(!c)continue;
+  c.ok=false;
+  if(c.t=='road'){upkeep+=0.2;continue}
+  if(c.t=='power'){c.ok=roadAdj(i,j);upkeep+=3;continue}
+  const ok=roadAdj(i,j)&&powered(i,j);c.ok=ok;upkeep+=1;
+  if(c.t=='house'){c.pop=c.pop||0;if(ok&&c.pop<4)c.pop++;if(!ok&&c.pop>0&&Math.random()<.3)c.pop--;pop+=c.pop}
+  if(c.t=='shop'&&ok)jobs+=3;
+  if(c.t=='fact'&&ok)jobs+=6;
+ }
+ // employed residents pay tax; shops/factories earn with workers
+ const employed=Math.min(pop,jobs);
+ income=employed*2+ Math.min(pop,jobs*1)*0 + (jobs?pop*0.5:0);
+ const shopCnt=g.flat().filter(c=>c&&c.t=='shop'&&c.ok).length,fCnt=g.flat().filter(c=>c&&c.t=='fact'&&c.ok).length;
+ income+=Math.min(pop,shopCnt*8)*1.5+fCnt*6*(employed>0?1:0);
+ S.money=Math.round((S.money+income-upkeep)*10)/10;
+ S.pop=pop;S.jobs=jobs;S.day++;S.net=income-upkeep;
+ save();ui();draw();
+}
+function save(){try{localStorage.setItem('city1',JSON.stringify(S))}catch(e){}}
+function ui(){document.getElementById('money').textContent=Math.floor(S.money)+'$';document.getElementById('pop').textContent=S.pop||0;document.getElementById('jobs').textContent=S.jobs||0;
+ document.getElementById('pw').textContent=S.grid.flat().filter(c=>c&&c.t=='power').length?'شغال':'مفيش';document.getElementById('day').textContent=S.day}
+setInterval(sim,2000);
+// drawing
+function diamond(x,y,w,h,fill,stroke){ctx.beginPath();ctx.moveTo(x,y);ctx.lineTo(x+w/2,y+h/2);ctx.lineTo(x,y+h);ctx.lineTo(x-w/2,y+h/2);ctx.closePath();ctx.fillStyle=fill;ctx.fill();if(stroke){ctx.strokeStyle=stroke;ctx.stroke()}}
+function box(x,y,h,col,top,left,right,inset){ // x,y = tile top corner
+ const s=cam.z,w=TW*s,t=TH*s,m=inset*s;
+ const cx=x,cy=y+t/2,hw=w/2-m,hh=t/2-m/2,hh2=h*s;
+ ctx.fillStyle=left;ctx.beginPath();ctx.moveTo(cx-hw,cy);ctx.lineTo(cx,cy+hh);ctx.lineTo(cx,cy+hh-hh2);ctx.lineTo(cx-hw,cy-hh2);ctx.fill();
+ ctx.fillStyle=right;ctx.beginPath();ctx.moveTo(cx+hw,cy);ctx.lineTo(cx,cy+hh);ctx.lineTo(cx,cy+hh-hh2);ctx.lineTo(cx+hw,cy-hh2);ctx.fill();
+ ctx.fillStyle=top;ctx.beginPath();ctx.moveTo(cx,cy-hh-hh2);ctx.lineTo(cx+hw,cy-hh2);ctx.lineTo(cx,cy+hh-hh2);ctx.lineTo(cx-hw,cy-hh2);ctx.closePath();ctx.fill();
+}
+function draw(){
+ if(!W)return;ctx.setTransform(dpr,0,0,dpr,0,0);ctx.clearRect(0,0,W,H);
+ const sky=ctx.createLinearGradient(0,0,0,H);sky.addColorStop(0,'#3a6a8c');sky.addColorStop(1,'#1b2a3a');ctx.fillStyle=sky;ctx.fillRect(0,0,W,H);
+ const s=cam.z;ctx.lineWidth=1;
+ for(let i=0;i<N;i++)for(let j=0;j<N;j++){const p=w2s(i,j);
+  diamond(p.x,p.y,TW*s,TH*s,(i+j)%2?'#5aa65a':'#58a058','#4b8a4b');}
+ // roads then buildings in painter order
+ for(let d=0;d<2*N-1;d++)for(let i=0;i<N;i++){const j=d-i;if(j<0||j>=N)continue;const c=S.grid[i][j];if(!c)continue;const p=w2s(i,j);
+  if(c.t=='road'){diamond(p.x,p.y,TW*s*0.96,TH*s*0.96,'#555','#444');ctx.fillStyle='#ddd';ctx.fillRect(p.x-1*s,p.y+TH*s/2-1*s,2*s,2*s);}
+  else if(c.t=='house'){const lv=c.pop||0;box(p.x,p.y,18+lv*4,0,c.ok?'#e0775a':'#9a6a60',c.ok?'#c25a40':'#7e5249',c.ok?'#a64a35':'#6a4640',8)}
+  else if(c.t=='shop'){box(p.x,p.y,30,0,c.ok?'#58a7e0':'#6a8099','#3b82bd','#2e6a9c',6)}
+  else if(c.t=='fact'){box(p.x,p.y,22,0,c.ok?'#b0b0b0':'#8a8a8a','#8a8a8a','#6f6f6f',4);box(p.x-12*s,p.y-6*s,16,0,'#777','#555','#444',20)}
+  else if(c.t=='power'){box(p.x,p.y,34,0,'#ffd24a','#d9a92b','#b88a1c',10)}
+  if(!c.ok&&c.t!='road'){ctx.font=Math.max(12,16*s)+'px sans-serif';ctx.textAlign='center';ctx.fillStyle='#ff5';ctx.fillText('!',p.x,p.y-6*s)}
+ }
+}
+// input
+let ptrs=new Map(),drag=null;
+cv.addEventListener('pointerdown',e=>{cv.setPointerCapture(e.pointerId);ptrs.set(e.pointerId,{x:e.clientX,y:e.clientY});drag={sx:e.clientX,sy:e.clientY,cx:cam.x,cy:cam.y,moved:false,pd:pinchDist()}});
+cv.addEventListener('pointermove',e=>{if(!ptrs.has(e.pointerId))return;ptrs.set(e.pointerId,{x:e.clientX,y:e.clientY});
+ if(ptrs.size>=2){const d=pinchDist();if(drag&&drag.pd){cam.z=Math.max(.4,Math.min(2.2,cam.z*d/drag.pd));}drag.pd=d;drag.moved=true;draw();return}
+ if(!drag)return;const dx=e.clientX-drag.sx,dy=e.clientY-drag.sy;if(Math.hypot(dx,dy)>10)drag.moved=true;if(drag.moved){cam.x=drag.cx+dx;cam.y=drag.cy+dy;draw()}});
+function pinchDist(){const a=[...ptrs.values()];return a.length>=2?Math.hypot(a[0].x-a[1].x,a[0].y-a[1].y):0}
+cv.addEventListener('pointerup',e=>{const was=drag;ptrs.delete(e.pointerId);if(was&&!was.moved&&ptrs.size==0)tap(e.clientX,e.clientY);if(ptrs.size==0)drag=null});
+cv.addEventListener('pointercancel',e=>{ptrs.delete(e.pointerId);drag=null});
+function tap(x,y){const {i,j}=s2w(x,y);if(i<0||j<0||i>=N||j>=N)return;place(i,j)}
+function place(i,j){const t=TOOLS.find(t=>t.id==tool),c=S.grid[i][j];
+ if(tool=='bull'){if(c){S.grid[i][j]=null;S.money+=Math.floor((TOOLS.find(x=>x.id==c.t).c)/2);say('اتهدم (رجع نص التمن)')}draw();ui();save();return}
+ if(c){say('المكان ده مشغول. استخدم الهدم الأول');return}
+ if(S.money<t.c){say('الفلوس مش كفاية');return}
+ S.money-=t.c;S.grid[i][j]={t:t.id,pop:0};
+ if(tool!='road'){say('تمام. لازم طريق جنبه وكهرباء قريبة عشان يشتغل')}
+ sim0();save();ui();draw()}
+function sim0(){/* refresh ok flags without advancing day */const d=S.day,m=S.money;sim();S.day=d;S.money=m;}
+document.getElementById('zi').onclick=()=>{cam.z=Math.min(2.2,cam.z*1.25);draw()};
+document.getElementById('zo').onclick=()=>{cam.z=Math.max(.4,cam.z/1.25);draw()};
+document.getElementById('rs').onclick=()=>{if(confirm('تبدأ مدينة جديدة؟ ده هيمسح الحالية')){S=fresh();save();resetCam();ui();draw()}};
+resize();resetCam();ui();draw();
+// demo mode for screenshots: ?demo
+if(location.search.includes('demo')){S=fresh();S.money=800;const g=S.grid;
+ for(let j=2;j<=10;j++)g[6][j]={t:'road'};for(let i=2;i<=6;i++)g[i][6]={t:'road'};
+ [[5,2],[5,3],[5,4],[7,2],[7,3],[7,4],[7,8],[5,8],[7,9],[3,5],[4,5]].forEach(([i,j])=>g[i][j]={t:'house',pop:3});
+ g[5][9]={t:'shop'};g[7][7]={t:'shop'};g[5][10]={t:'fact'};g[7][5]={t:'power'};g[3][7]={t:'house',pop:2};
+ for(let k=0;k<6;k++){sim()} resetCam();draw()}
+</script></body></html>
