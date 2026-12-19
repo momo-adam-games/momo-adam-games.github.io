@@ -213,11 +213,11 @@ const M = {
     color: 0x2f7f96, metalness: 0.35, roughness: 0.06, envMapIntensity: 1.7,
   }),
   sand: new THREE.MeshStandardMaterial({
-    map: tex('sand_diff', { srgb: true, repeat: 60 }),
-    normalMap: tex('sand_nor', { repeat: 60 }),
-    roughnessMap: tex('sand_rough', { repeat: 60 }),
-    roughness: 1.0, metalness: 0.0, color: 0xfff6ea,
-    normalScale: new THREE.Vector2(0.85, 0.85),
+    map: tex('sand_diff', { srgb: true, repeat: 14 }),
+    normalMap: tex('sand_nor', { repeat: 14 }),
+    roughnessMap: tex('sand_rough', { repeat: 14 }),
+    roughness: 1.0, metalness: 0.0, color: 0xf3e6d4,
+    normalScale: new THREE.Vector2(0.5, 0.5),
   }),
   ground: new THREE.MeshStandardMaterial({
     map: tex('asphalt_diff', { srgb: true, repeat: 1 }),
@@ -266,6 +266,15 @@ const M = {
 };
 M.asphalt.envMapIntensity = 0.35;
 M.sand.envMapIntensity = 0.25;
+const macroSand = tex('sand_diff', { srgb: true, repeat: 1 });
+M.sand.onBeforeCompile = (sh) => {
+  sh.uniforms.macroMap = { value: macroSand };
+  sh.uniforms.macroAmt = { value: 0.62 };
+  sh.fragmentShader = sh.fragmentShader
+    .replace('#include <map_pars_fragment>', '#include <map_pars_fragment>\nuniform sampler2D macroMap;\nuniform float macroAmt;')
+    .replace('#include <map_fragment>', '#include <map_fragment>\nvec3 macro = texture2D(macroMap, vMapUv * 0.17).rgb;\nmacro = mix(vec3(0.5), macro, 1.0);\ndiffuseColor.rgb *= mix(vec3(1.0), macro * 1.35 + 0.32, macroAmt);');
+};
+M.sand.customProgramCacheKey = () => 'sandMacro';
 M.grass.envMapIntensity = 0.3;
 M.dirt.envMapIntensity = 0.3;
 M.pave.envMapIntensity = 0.4;
@@ -3021,7 +3030,7 @@ function updateHud(now) {
   hudState.tris = info.triangles;
   hudState.calls = info.calls;
   hudEl.textContent = 'FPS ' + String(hudState.fps).padStart(3, ' ') + '  ·  ' + hudState.ms.toFixed(1) + ' ms\n'
-    + (hudState.tris / 1000).toFixed(0) + 'k tris  ·  ' + hudState.calls + ' calls  ·  ' + quality + '  ·  v19' + (placedItems.length ? '·' + placedItems.length : '');
+    + (hudState.tris / 1000).toFixed(0) + 'k tris  ·  ' + hudState.calls + ' calls  ·  ' + quality + '  ·  v20' + (placedItems.length ? '·' + placedItems.length : '');
   hudEl.className = hudState.fps < 30 ? 'warn' : '';
 }
 function adaptQuality() {
