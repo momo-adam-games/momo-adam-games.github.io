@@ -99,7 +99,7 @@
 </script>
 <div id="hud">starting…</div>
 <div id="loading"><div id="loadstate"></div><div>building city block…</div><div class="bar"><i></i></div></div>
-<div id="ver">v65</div>
+<div id="ver">v66</div>
 <div id="err"></div>
 <script type="importmap">
 { "imports": {
@@ -5436,12 +5436,19 @@ window.__dbg = function () {
     + 'background:rgba(12,22,34,.92);color:#dbeaf7;font:800 12px/1 system-ui;touch-action:manipulation';
   document.body.appendChild(btn);
 
+  const style = document.createElement('style');
+  style.textContent = '#cityPanel{position:fixed;z-index:13;left:calc(10px + env(safe-area-inset-left));'
+    + 'bottom:calc(92px + env(safe-area-inset-bottom));width:min(430px,calc(100vw - 20px));'
+    + 'max-height:min(72dvh,540px);min-height:200px;overflow-y:auto;overflow-x:hidden;display:none;'
+    + 'padding:12px;border-radius:16px;background:rgba(10,18,28,.96);border:1px solid rgba(120,190,255,.28);'
+    + 'box-shadow:0 12px 34px rgba(0,0,0,.55);color:#e6f1fa;font:12px/1.5 system-ui;direction:rtl;'
+    + '-webkit-overflow-scrolling:touch}'
+    + '#cityPanel.open{display:block}'
+    + '#cityPanel > div{margin-bottom:8px;flex:0 0 auto}'
+    + '#cityPanel input[type=range]{height:22px}';
+  document.head.appendChild(style);
   const panel = document.createElement('div');
   panel.id = 'cityPanel';
-  panel.style.cssText = 'position:fixed;z-index:13;left:calc(10px + env(safe-area-inset-left));right:calc(10px + env(safe-area-inset-right));'
-    + 'top:calc(268px + env(safe-area-inset-top));max-width:430px;max-height:calc(100dvh - 380px);overflow:auto;display:none;'
-    + 'flex-direction:column;gap:8px;padding:12px;border-radius:16px;background:rgba(10,18,28,.96);'
-    + 'border:1px solid rgba(120,190,255,.28);box-shadow:0 12px 34px rgba(0,0,0,.55);color:#e6f1fa;font:12px/1.5 system-ui;';
   document.body.appendChild(panel);
 
   const stat = (label, val) => '<div style="flex:1 1 45%;background:rgba(20,34,48,.85);border:1px solid rgba(60,90,115,.7);'
@@ -5522,12 +5529,13 @@ window.__dbg = function () {
     if (tb) tb.addEventListener('input', () => { ECON.biz = +tb.value; render(); });
   }
   function toggle(open) {
-    panel.style.display = open ? 'flex' : 'none';
+    panel.classList.toggle('open', !!open);
+    panel.style.display = open ? 'block' : 'none';
     btn.textContent = open ? '🏙️ إغلاق' : '🏙️ إدارة';
     if (open) render();
   }
-  btn.addEventListener('click', (e) => { e.stopPropagation(); toggle(panel.style.display !== 'flex'); });
-  setInterval(() => { if (panel.style.display === 'flex') render(); }, 2200);
+  btn.addEventListener('click', (e) => { e.stopPropagation(); toggle(!panel.classList.contains('open')); });
+  setInterval(() => { if (panel.classList.contains('open')) render(); }, 2200);
   window.__cityPanel = { open: () => toggle(true), close: () => toggle(false) };
 })();
 
@@ -5578,7 +5586,7 @@ function updateHud(now) {
   hudState.tris = info.triangles;
   hudState.calls = info.calls;
   hudEl.textContent = 'FPS ' + String(hudState.fps).padStart(3, ' ') + '  ·  ' + hudState.ms.toFixed(1) + ' ms\n'
-    + (hudState.tris / 1000).toFixed(0) + 'k tris  ·  ' + hudState.calls + ' calls  ·  ' + quality + '  ·  v65' + (placedItems.length ? '·' + placedItems.length : '');
+    + (hudState.tris / 1000).toFixed(0) + 'k tris  ·  ' + hudState.calls + ' calls  ·  ' + quality + '  ·  v66' + (placedItems.length ? '·' + placedItems.length : '');
   hudEl.className = hudState.fps < 30 ? 'warn' : '';
 }
 const STARTED_AT = performance.now();
