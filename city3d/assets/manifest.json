@@ -1,5 +1,5 @@
 {
- "version": "v60",
+ "version": "v63",
  "license": "CC0 1.0",
  "source": "Kenney (kenney.nl) via github.com/shorepine/kenney",
  "note": "colormap.png atlas embedded in each GLB as a data URI",
@@ -257,6 +257,158 @@
    "type": "res",
    "file": "sub-s.glb",
    "bytes": 118880,
+   "kit": "kenney",
+   "license": "CC0"
+  },
+  {
+   "name": "cm-e",
+   "type": "shop",
+   "file": "cm-e.glb",
+   "bytes": 143916,
+   "kit": "kenney",
+   "license": "CC0"
+  },
+  {
+   "name": "cm-f",
+   "type": "shop",
+   "file": "cm-f.glb",
+   "bytes": 164660,
+   "kit": "kenney",
+   "license": "CC0"
+  },
+  {
+   "name": "cm-g",
+   "type": "shop",
+   "file": "cm-g.glb",
+   "bytes": 182068,
+   "kit": "kenney",
+   "license": "CC0"
+  },
+  {
+   "name": "cm-i",
+   "type": "shop",
+   "file": "cm-i.glb",
+   "bytes": 225436,
+   "kit": "kenney",
+   "license": "CC0"
+  },
+  {
+   "name": "cm-j",
+   "type": "shop",
+   "file": "cm-j.glb",
+   "bytes": 456356,
+   "kit": "kenney",
+   "license": "CC0"
+  },
+  {
+   "name": "cm-k",
+   "type": "shop",
+   "file": "cm-k.glb",
+   "bytes": 262688,
+   "kit": "kenney",
+   "license": "CC0"
+  },
+  {
+   "name": "cm-l",
+   "type": "shop",
+   "file": "cm-l.glb",
+   "bytes": 306224,
+   "kit": "kenney",
+   "license": "CC0"
+  },
+  {
+   "name": "cm-m",
+   "type": "shop",
+   "file": "cm-m.glb",
+   "bytes": 316712,
+   "kit": "kenney",
+   "license": "CC0"
+  },
+  {
+   "name": "cm-n",
+   "type": "shop",
+   "file": "cm-n.glb",
+   "bytes": 356940,
+   "kit": "kenney",
+   "license": "CC0"
+  },
+  {
+   "name": "ind-c",
+   "type": "industry",
+   "file": "ind-c.glb",
+   "bytes": 175264,
+   "kit": "kenney",
+   "license": "CC0"
+  },
+  {
+   "name": "ind-d",
+   "type": "industry",
+   "file": "ind-d.glb",
+   "bytes": 116048,
+   "kit": "kenney",
+   "license": "CC0"
+  },
+  {
+   "name": "ind-e",
+   "type": "industry",
+   "file": "ind-e.glb",
+   "bytes": 144672,
+   "kit": "kenney",
+   "license": "CC0"
+  },
+  {
+   "name": "ind-f",
+   "type": "industry",
+   "file": "ind-f.glb",
+   "bytes": 150192,
+   "kit": "kenney",
+   "license": "CC0"
+  },
+  {
+   "name": "ind-g",
+   "type": "industry",
+   "file": "ind-g.glb",
+   "bytes": 122220,
+   "kit": "kenney",
+   "license": "CC0"
+  },
+  {
+   "name": "ind-h",
+   "type": "industry",
+   "file": "ind-h.glb",
+   "bytes": 78920,
+   "kit": "kenney",
+   "license": "CC0"
+  },
+  {
+   "name": "sky-skyscraper-b",
+   "type": "office",
+   "file": "sky-skyscraper-b.glb",
+   "bytes": 154188,
+   "kit": "kenney",
+   "license": "CC0"
+  },
+  {
+   "name": "sky-skyscraper-c",
+   "type": "office",
+   "file": "sky-skyscraper-c.glb",
+   "bytes": 165228,
+   "kit": "kenney",
+   "license": "CC0"
+  },
+  {
+   "name": "sub-t",
+   "type": "res",
+   "file": "sub-t.glb",
+   "bytes": 183220,
+   "kit": "kenney",
+   "license": "CC0"
+  },
+  {
+   "name": "sub-u",
+   "type": "res",
+   "file": "sub-u.glb",
+   "bytes": 133620,
    "kit": "kenney",
    "license": "CC0"
   }
