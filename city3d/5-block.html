@@ -99,7 +99,7 @@
 </script>
 <div id="hud">starting…</div>
 <div id="loading"><div id="loadstate"></div><div>building city block…</div><div class="bar"><i></i></div></div>
-<div id="ver">v61</div>
+<div id="ver">v62</div>
 <div id="err"></div>
 <script type="importmap">
 { "imports": {
@@ -5257,11 +5257,36 @@ function updateSites(now) {
 // ---------------------------------------------------------------- test harness (?camtest=1)
 (function () {
   const q = new URLSearchParams(location.search);
-  if (!q.get('camtest')) return;
-  setTimeout(() => {
+  const mode = q.get('camtest');
+  if (!mode) return;
+  setTimeout(async () => {
     const out = [];
     try {
       const cv = renderer.domElement;
+      const oneDrag = (id) => {
+        const W0 = window.innerWidth, H0 = window.innerHeight;
+        const ev2 = (t, x, y) => new PointerEvent(t, { clientX: x, clientY: y, bubbles: true, cancelable: true, pointerId: id, isPrimary: true, pointerType: 'touch' });
+        const p0 = camera.position.clone();
+        cv.dispatchEvent(ev2('pointerdown', W0 * 0.5, H0 * 0.5));
+        for (let i = 1; i <= 6; i++) cv.dispatchEvent(ev2('pointermove', W0 * 0.5 + i * 9, H0 * 0.5));
+        cv.dispatchEvent(ev2('pointerup', W0 * 0.5 + 54, H0 * 0.5));
+        return camera.position.distanceTo(p0);
+      };
+      if (mode === '2') {
+        if (window.__bulldoze) window.__bulldoze();
+        await new Promise((r) => setTimeout(r, 500));
+        const moved = oneDrag(21);
+        document.title = 'CAM2 bulldozePan=' + moved.toFixed(1) + ' ONE=' + String(controls.touches.ONE);
+        return;
+      }
+      if (mode === '3') {
+        if (window.__zones) window.__zones.open();
+        await new Promise((r) => setTimeout(r, 500));
+        const cells0 = window.__zones.count;
+        const moved = oneDrag(31);
+        document.title = 'CAM3 zoneDragPan=' + moved.toFixed(1) + ' painted=' + (window.__zones.count - cells0);
+        return;
+      }
       const ev = (t, x, y, id, type) => new PointerEvent(t, { clientX: x, clientY: y, bubbles: true, cancelable: true, pointerId: id, isPrimary: id === 1, pointerType: type || 'touch', button: 0, buttons: t === 'pointerup' ? 0 : 1 });
       const W = window.innerWidth, H = window.innerHeight;
       const dist = () => camera.position.distanceTo(controls.target);
@@ -5302,6 +5327,26 @@ function updateSites(now) {
       cv.dispatchEvent(ev('pointerup', W * 0.55 - 36, H * 0.55, 6));
       out.push('toolPinch=' + (d1 - dist()).toFixed(1));
       out.push('touchesONE=' + String(controls.touches.ONE));
+      // E: bulldoze tool open, one finger must pan the camera
+      if (window.__bulldoze) window.__bulldoze();
+      await new Promise((r) => setTimeout(r, 400));
+      const p2 = camera.position.clone();
+      cv.dispatchEvent(ev('pointerdown', W * 0.5, H * 0.5, 7));
+      for (let i = 1; i <= 6; i++) cv.dispatchEvent(ev('pointermove', W * 0.5 + i * 9, H * 0.5, 7));
+      cv.dispatchEvent(ev('pointerup', W * 0.5 + 54, H * 0.5, 7));
+      out.push('bulldozePan=' + camera.position.distanceTo(p2).toFixed(1) + '(ONE=' + String(controls.touches.ONE) + ')');
+      if (window.__exitBuild) window.__exitBuild();
+      await new Promise((r) => setTimeout(r, 400));
+      // F: zone mode open, a drag must pan and not paint
+      if (window.__zones) window.__zones.open();
+      await new Promise((r) => setTimeout(r, 400));
+      const p3 = camera.position.clone();
+      const cells0 = window.__zones.count;
+      cv.dispatchEvent(ev('pointerdown', W * 0.5, H * 0.5, 8));
+      for (let i = 1; i <= 6; i++) cv.dispatchEvent(ev('pointermove', W * 0.5 + i * 9, H * 0.5, 8));
+      cv.dispatchEvent(ev('pointerup', W * 0.5 + 54, H * 0.5, 8));
+      out.push('zoneDragPan=' + camera.position.distanceTo(p3).toFixed(1) + ' zonePaintOnDrag=' + (window.__zones.count - cells0));
+      if (window.__zones) window.__zones.close();
       if (window.__exitBuild) window.__exitBuild();
       document.title = 'CAM ' + out.join(' | ');
     } catch (e) { document.title = 'CAM ERROR ' + e.message + ' :: ' + out.join(' | '); }
@@ -5368,6 +5413,18 @@ function updateSites(now) {
   }, 2800);
 })();
 
+// ---------------------------------------------------------------- debug hooks (used by the automated checks)
+window.__dbg = function () {
+  return {
+    tool: (typeof tool !== 'undefined' ? tool : null),
+    drawing: (typeof buildToolActive === 'function' ? buildToolActive() : false),
+    one: (typeof controls !== 'undefined' ? controls.touches.ONE : null),
+    zone: zoneMode,
+    cam: (typeof camera !== 'undefined' ? camera.position.toArray().map((v) => +v.toFixed(1)) : null),
+    target: (typeof controls !== 'undefined' ? controls.target.toArray().map((v) => +v.toFixed(1)) : null),
+  };
+};
+
 // ---------------------------------------------------------------- controls
 const qLock = new URLSearchParams(location.search).get('q');
 const controls = new OrbitControls(camera, renderer.domElement);
@@ -5415,7 +5472,7 @@ function updateHud(now) {
   hudState.tris = info.triangles;
   hudState.calls = info.calls;
   hudEl.textContent = 'FPS ' + String(hudState.fps).padStart(3, ' ') + '  ·  ' + hudState.ms.toFixed(1) + ' ms\n'
-    + (hudState.tris / 1000).toFixed(0) + 'k tris  ·  ' + hudState.calls + ' calls  ·  ' + quality + '  ·  v61' + (placedItems.length ? '·' + placedItems.length : '');
+    + (hudState.tris / 1000).toFixed(0) + 'k tris  ·  ' + hudState.calls + ' calls  ·  ' + quality + '  ·  v62' + (placedItems.length ? '·' + placedItems.length : '');
   hudEl.className = hudState.fps < 30 ? 'warn' : '';
 }
 const STARTED_AT = performance.now();
