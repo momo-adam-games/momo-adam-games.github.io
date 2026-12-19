@@ -71,7 +71,7 @@
 <div id="app"></div>
 <div id="hud">starting…</div>
 <div id="loading"><div id="loadstate"></div><div>building city block…</div><div class="bar"><i></i></div></div>
-<div id="ver">v40</div>
+<div id="ver">v42</div>
 <div id="err"></div>
 <script type="importmap">
 { "imports": {
@@ -2896,7 +2896,7 @@ const hwOf = (r) => (((r && r.w) || ROAD_W2) / 2);
 const SEG_COST = 12;          // per metre at 7.5 m wide
 const MIN_ROAD = 6;           // shortest allowed segment (one cell)
 const ROADS = [];
-const roadAsphalt = new THREE.MeshStandardMaterial({ map: M.asphalt.map, normalMap: M.asphalt.normalMap, roughnessMap: M.asphalt.roughnessMap, roughness: 1, metalness: 0, color: 0x6f767c, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 });
+const roadAsphalt = new THREE.MeshStandardMaterial({ map: M.asphalt.map, normalMap: M.asphalt.normalMap, roughnessMap: M.asphalt.roughnessMap, roughness: 1, metalness: 0, color: 0x8d949b, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 });
 const walkMat2 = new THREE.MeshStandardMaterial({ color: 0xb6b1a6, roughness: 0.93, metalness: 0 });
 const lineMat = new THREE.MeshBasicMaterial({ color: 0xd6d3ca });
 const unitPlane = new THREE.PlaneGeometry(1, 1);
@@ -2916,6 +2916,55 @@ for (const m of [segMesh, walkMesh2, dashMesh2, crossMesh]) {
   m.receiveShadow = true; m.castShadow = false; m.count = 0; m.frustumCulled = false; scene.add(m);
 }
 
+// ---- ribbon builder: one continuous strip of triangles along a polyline, mitre joins at the corners
+function polyLen(pts) {
+  let L = 0;
+  for (let i = 0; i < pts.length - 1; i++) L += Math.hypot(pts[i + 1].x - pts[i].x, pts[i + 1].z - pts[i].z);
+  return L;
+}
+function ribbonNormals(pts) {
+  const n = pts.length, segN = [];
+  for (let i = 0; i < n - 1; i++) {
+    const dx = pts[i + 1].x - pts[i].x, dz = pts[i + 1].z - pts[i].z;
+    const L = Math.hypot(dx, dz) || 1;
+    segN.push({ x: -dz / L, z: dx / L });
+  }
+  const off = [];
+  for (let i = 0; i < n; i++) {
+    const a = segN[Math.max(0, i - 1)], b = segN[Math.min(segN.length - 1, i)];
+    let nx = a.x + b.x, nz = a.z + b.z;
+    const nl = Math.hypot(nx, nz) || 1;
+    nx /= nl; nz /= nl;
+    const dot = Math.max(0.3, nx * a.x + nz * a.z);
+    off.push({ x: nx / dot, z: nz / dot });
+  }
+  return off;
+}
+function ribbonStrip(pts, off, a0, a1, y, uvScale) {
+  const pos = [], uv = [], idx = [];
+  let run = 0;
+  for (let i = 0; i < pts.length; i++) {
+    if (i > 0) run += Math.hypot(pts[i].x - pts[i - 1].x, pts[i].z - pts[i - 1].z);
+    const p = pts[i], o = off[i];
+    pos.push(p.x + o.x * a0, y, p.z + o.z * a0);
+    pos.push(p.x + o.x * a1, y, p.z + o.z * a1);
+    const v = run * (uvScale || 0.12);
+    uv.push(0, v); uv.push(1, v);
+  }
+  for (let i = 0; i < pts.length - 1; i++) {
+    const b0 = i * 2, b1 = i * 2 + 1, c0 = (i + 1) * 2, c1 = (i + 1) * 2 + 1;
+    idx.push(b0, b1, c0, b1, c1, c0);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  const nor = [];
+  for (let i = 0; i < pos.length; i += 3) nor.push(0, 1, 0);
+  g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
+  g.setIndex(idx);
+  return g;
+}
+let ribbonMeshA = null, ribbonMeshW = null;
 function hull2(pts) {
   const p = pts.slice().sort((u, v) => (u.x - v.x) || (u.z - v.z));
   if (p.length < 3) return p;
@@ -2926,7 +2975,7 @@ function hull2(pts) {
   lo.pop(); up.pop();
   return lo.concat(up);
 }
-const junctionMat = new THREE.MeshStandardMaterial({ map: M.asphalt.map, normalMap: M.asphalt.normalMap, roughnessMap: M.asphalt.roughnessMap, roughness: 1, metalness: 0, color: 0x6f767c, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 });
+const junctionMat = new THREE.MeshStandardMaterial({ map: M.asphalt.map, normalMap: M.asphalt.normalMap, roughnessMap: M.asphalt.roughnessMap, roughness: 1, metalness: 0, color: 0x8d949b, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 });
 let junctionMesh3 = null;
 let filletMesh = null;
 function rebuildRoads() {
@@ -2935,7 +2984,7 @@ function rebuildRoads() {
   const SW = 0.85;
   const joints = [];
   const cuts = ROADS.map(() => []);
-  const lenOf = (r) => Math.hypot(r.x2 - r.x1, r.z2 - r.z1) || 1;
+  const lenOf = (r) => (r.pts && r.pts.length > 2 ? polyLen(r.pts) : Math.hypot(r.x2 - r.x1, r.z2 - r.z1)) || 1;
   // 1) proper crossings: trim both roads by enough to clear the other one's width at that angle
   for (let i = 0; i < ROADS.length; i++) {
     for (let j = i + 1; j < ROADS.length; j++) {
@@ -3024,8 +3073,36 @@ function rebuildRoads() {
     }
     return [a0, a1];
   };
+  const ribbonA = [], ribbonW = [];
   for (let i = 0; i < ROADS.length; i++) {
     const r = ROADS[i];
+    if (r.pts && r.pts.length > 2) {
+      const RWc = r.w || ROAD_W2, HWc = RWc / 2;
+      const offs = ribbonNormals(r.pts);
+      ribbonA.push(ribbonStrip(r.pts, offs, -HWc, HWc, 0.05, 0.12));
+      ribbonW.push(ribbonStrip(r.pts, offs, HWc, HWc + 1.7, 0.11, 0.1));
+      ribbonW.push(ribbonStrip(r.pts, offs, -HWc, -HWc - 1.7, 0.11, 0.1));
+      // centre dashes along arc length
+      const total = polyLen(r.pts);
+      const step = 6.5;
+      for (let at = 3; at < total - 2; at += step) {
+        let acc = 0, seg = 0;
+        while (seg < r.pts.length - 2 && acc + Math.hypot(r.pts[seg + 1].x - r.pts[seg].x, r.pts[seg + 1].z - r.pts[seg].z) < at) {
+          acc += Math.hypot(r.pts[seg + 1].x - r.pts[seg].x, r.pts[seg + 1].z - r.pts[seg].z);
+          seg++;
+        }
+        const a2 = r.pts[seg], b2 = r.pts[seg + 1];
+        const sl = Math.hypot(b2.x - a2.x, b2.z - a2.z) || 1;
+        const t3 = Math.min(1, (at - acc) / sl);
+        const px2 = a2.x + (b2.x - a2.x) * t3, pz2 = a2.z + (b2.z - a2.z) * t3;
+        dummy.position.set(px2, 0.075, pz2);
+        dummy.rotation.set(0, Math.atan2(b2.x - a2.x, b2.z - a2.z), 0);
+        dummy.scale.set(0.22, 1, 2.2);
+        dummy.updateMatrix();
+        dashMesh2.setMatrixAt(di++, dummy.matrix);
+      }
+      continue;
+    }
     const dx = r.x2 - r.x1, dz = r.z2 - r.z1;
     const len = Math.hypot(dx, dz);
     if (len < 0.5) continue;
@@ -3074,6 +3151,18 @@ function rebuildRoads() {
       dummy.updateMatrix();
       dashMesh2.setMatrixAt(di++, dummy.matrix);
     }
+  }
+  if (ribbonMeshA) { scene.remove(ribbonMeshA); ribbonMeshA.geometry.dispose(); ribbonMeshA = null; }
+  if (ribbonMeshW) { scene.remove(ribbonMeshW); ribbonMeshW.geometry.dispose(); ribbonMeshW = null; }
+  if (ribbonA.length) {
+    const gA = mergeGeometries(ribbonA, false);
+    ribbonA.forEach((g) => g.dispose());
+    if (gA) { ribbonMeshA = new THREE.Mesh(gA, roadAsphalt); ribbonMeshA.receiveShadow = true; scene.add(ribbonMeshA); }
+  }
+  if (ribbonW.length) {
+    const gW = mergeGeometries(ribbonW, false);
+    ribbonW.forEach((g) => g.dispose());
+    if (gW) { ribbonMeshW = new THREE.Mesh(gW, walkMat2); ribbonMeshW.receiveShadow = true; scene.add(ribbonMeshW); }
   }
   // pedestrian crossings: three bars across each road a little way back from the junction
   let xi = 0;
@@ -3218,6 +3307,18 @@ function rebuildRoads() {
 }
 
 function distToSeg(px, pz, r) {
+  if (r.pts && r.pts.length > 2) {
+    let best = 1e9;
+    for (let i = 0; i < r.pts.length - 1; i++) {
+      const a = r.pts[i], b = r.pts[i + 1];
+      const dx2 = b.x - a.x, dz2 = b.z - a.z;
+      const l2 = dx2 * dx2 + dz2 * dz2 || 1;
+      let t2 = ((px - a.x) * dx2 + (pz - a.z) * dz2) / l2;
+      t2 = Math.max(0, Math.min(1, t2));
+      best = Math.min(best, Math.hypot(px - (a.x + dx2 * t2), pz - (a.z + dz2 * t2)));
+    }
+    return best;
+  }
   const dx = r.x2 - r.x1, dz = r.z2 - r.z1;
   const l2 = dx * dx + dz * dz;
   let t = l2 ? ((px - r.x1) * dx + (pz - r.z1) * dz) / l2 : 0;
@@ -3407,7 +3508,18 @@ function commitRoad(a, b) {
   renderer.shadowMap.needsUpdate = true;
   return true;
 }
-// a curve from a to b: quadratic arc bulging to one side, drawn as short straight pieces
+function polyLenApprox(a, cx, cz, b) {
+  let L = 0, prev = a;
+  for (let k = 1; k <= 16; k++) {
+    const t = k / 16;
+    const it = (1 - t) * (1 - t), mt = 2 * (1 - t) * t, tt = t * t;
+    const p = { x: it * a.x + mt * cx + tt * b.x, z: it * a.z + mt * cz + tt * b.z };
+    L += Math.hypot(p.x - prev.x, p.z - prev.z);
+    prev = p;
+  }
+  return L;
+}
+// a curve from a to b: quadratic arc bulging to one side, stored as one polyline (one continuous ribbon)
 function commitCurve(a, b) {
   const len = Math.hypot(b.x - a.x, b.z - a.z);
   if (len < MIN_ROAD) { if (typeof toast === 'function') toast('أقصر من ٦ متر'); return false; }
@@ -3415,24 +3527,20 @@ function commitCurve(a, b) {
   const nx = -(b.z - a.z) / (len || 1), nz = (b.x - a.x) / (len || 1);
   const bulge = Math.min(len * 0.34, 42);
   const cx = mx + nx * bulge, cz = mz + nz * bulge;
-  const N = Math.max(4, Math.min(10, Math.round(len / 9)));
-  let prev = { x: a.x, z: a.z };
-  let spent = 0;
-  for (let k = 1; k <= N; k++) {
+  const approx = polyLenApprox(a, cx, cz, b);
+  const N = Math.max(8, Math.min(90, Math.round(approx / 2)));
+  const pts = [];
+  for (let k = 0; k <= N; k++) {
     const t = k / N;
     const it = (1 - t) * (1 - t), mt = 2 * (1 - t) * t, tt = t * t;
-    const x = Math.round((it * a.x + mt * cx + tt * b.x) * 2) / 2;
-    const z = Math.round((it * a.z + mt * cz + tt * b.z) * 2) / 2;
-    const dl = Math.hypot(x - prev.x, z - prev.z);
-    spent += Math.round(dl * SEG_COST * (roadW / ROAD_W2));
-    ROADS.push({ x1: prev.x, z1: prev.z, x2: x, z2: z, cost: 0, w: roadW });
-    prev = { x, z };
+    pts.push({ x: it * a.x + mt * cx + tt * b.x, z: it * a.z + mt * cz + tt * b.z });
   }
+  let spent = Math.round(approx * SEG_COST * (roadW / ROAD_W2));
   if (money < spent) {
-    for (let k = 0; k < N; k++) ROADS.pop();
     if (typeof toast === 'function') toast('الفلوس مش كفاية للمنحنى');
     return false;
   }
+  ROADS.push({ x1: a.x, z1: a.z, x2: b.x, z2: b.z, cost: spent, w: roadW, pts, curve: true });
   setMoney(money - spent);
   window.__didRoad = true;
   if (typeof _onbProgress === 'function') _onbProgress();
@@ -3897,7 +4005,7 @@ function updateHud(now) {
   hudState.tris = info.triangles;
   hudState.calls = info.calls;
   hudEl.textContent = 'FPS ' + String(hudState.fps).padStart(3, ' ') + '  ·  ' + hudState.ms.toFixed(1) + ' ms\n'
-    + (hudState.tris / 1000).toFixed(0) + 'k tris  ·  ' + hudState.calls + ' calls  ·  ' + quality + '  ·  v40' + (placedItems.length ? '·' + placedItems.length : '');
+    + (hudState.tris / 1000).toFixed(0) + 'k tris  ·  ' + hudState.calls + ' calls  ·  ' + quality + '  ·  v42' + (placedItems.length ? '·' + placedItems.length : '');
   hudEl.className = hudState.fps < 30 ? 'warn' : '';
 }
 function adaptQuality() {
