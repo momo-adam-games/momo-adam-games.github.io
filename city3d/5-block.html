@@ -71,7 +71,7 @@
 <div id="app"></div>
 <div id="hud">starting…</div>
 <div id="loading"><div id="loadstate"></div><div>building city block…</div><div class="bar"><i></i></div></div>
-<div id="ver">v47</div>
+<div id="ver">v48</div>
 <div id="err"></div>
 <script type="importmap">
 { "imports": {
@@ -4055,6 +4055,494 @@ if (_qp.get('rect')) setTimeout(() => {
 function _onbProgress() {
   if (window.__didRoad && window.__didBuild && window.__onbClose) window.__onbClose();
 }
+// ---------------------------------------------------------------- zoning: 8 m cells, RCI demand, auto growth
+const ZCELL = 8;
+const ZR = (typeof WORLD_R !== 'undefined' ? WORLD_R : 420);
+const ZONES = new Map();            // "i,k" -> 'R' | 'C' | 'I' | 'O'
+const ZMETA = {
+  R: { name: 'سكني', col: 0x49b06a },
+  C: { name: 'تجاري', col: 0x4a86e8 },
+  I: { name: 'صناعي', col: 0xd98336 },
+  O: { name: 'إداري', col: 0x9a63d8 },
+};
+const ZORDER = ['R', 'C', 'I', 'O'];
+let zoneType = 'R';
+let zoneMode = false;
+let zoneDemand = { R: 0.66, C: 0.50, I: 0.34, O: 0.24 };
+const ZONE_COST = 6;
+const ZBUILT = [];                  // { x, z, ex, ez, type, floors, rot }
+let growthOn = true;
+let growthAcc = 0;
+let zoneDirty = true;
+
+// ---- zone overlay: one instanced quad mesh per zone type
+const zQuad = new THREE.PlaneGeometry(ZCELL * 0.92, ZCELL * 0.92);
+zQuad.rotateX(-Math.PI / 2);
+const zMeshes = {};
+for (const t of ZORDER) {
+  const mat = new THREE.MeshBasicMaterial({
+    color: ZMETA[t].col, transparent: true, opacity: 0.42, depthWrite: false,
+    polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4,
+  });
+  const im = new THREE.InstancedMesh(zQuad, mat, 4000);
+  im.count = 0;
+  im.frustumCulled = false;
+  im.renderOrder = 3;
+  scene.add(im);
+  zMeshes[t] = im;
+}
+const zDummy = new THREE.Object3D();
+function zoneKey(i, k) { return i + ',' + k; }
+function refreshZoneOverlay() {
+  const per = { R: [], C: [], I: [], O: [] };
+  for (const [key, t] of ZONES) {
+    const [i, k] = key.split(',').map(Number);
+    per[t].push([i, k]);
+  }
+  for (const t of ZORDER) {
+    const list = per[t];
+    const im = zMeshes[t];
+    im.count = Math.min(list.length, 4000);
+    for (let n = 0; n < im.count; n++) {
+      const [i, k] = list[n];
+      const cx = i * ZCELL, cz = k * ZCELL;
+      const gy = (typeof terrainHeight === 'function' ? terrainHeight(cx, cz) : 0) + 0.09;
+      zDummy.position.set(cx, gy, cz);
+      zDummy.rotation.set(0, 0, 0);
+      zDummy.scale.set(1, 1, 1);
+      zDummy.updateMatrix();
+      im.setMatrixAt(n, zDummy.matrix);
+    }
+    im.instanceMatrix.needsUpdate = true;
+  }
+  zoneDirty = false;
+}
+
+// ---- helpers
+function zoneAt(x, z) {
+  return ZONES.get(zoneKey(Math.round(x / ZCELL), Math.round(z / ZCELL))) || null;
+}
+function zoneCellFree(cx, cz, ex, ez) {
+  for (const b of ZBUILT) {
+    if (Math.abs(b.x - cx) < (b.ex + ex) / 2 + 0.4 && Math.abs(b.z - cz) < (b.ez + ez) / 2 + 0.4) return false;
+  }
+  return true;
+}
+function nearestRoad(x, z) {
+  let best = null, bd = 1e9;
+  if (typeof ROADS === 'undefined') return null;
+  for (const r of ROADS) {
+    let ax, az, bx, bz;
+    if (r.pts && r.pts.length > 2) {
+      for (let i = 0; i < r.pts.length - 1; i++) {
+        const p = r.pts[i], q = r.pts[i + 1];
+        const t = clampSeg(x, z, p.x, p.z, q.x, q.z);
+        const px = p.x + (q.x - p.x) * t, pz = p.z + (q.z - p.z) * t;
+        const d = Math.hypot(px - x, pz - z);
+        if (d < bd) { bd = d; best = { px, pz, dx: q.x - p.x, dz: q.z - p.z }; }
+      }
+      continue;
+    }
+    ax = r.x1; az = r.z1; bx = r.x2; bz = r.z2;
+    const t = clampSeg(x, z, ax, az, bx, bz);
+    const px = ax + (bx - ax) * t, pz = az + (bz - az) * t;
+    const d = Math.hypot(px - x, pz - z);
+    if (d < bd) { bd = d; best = { px, pz, dx: bx - ax, dz: bz - az }; }
+  }
+  if (best) best.dist = bd;
+  return best;
+}
+function clampSeg(x, z, ax, az, bx, bz) {
+  const vx = bx - ax, vz = bz - az;
+  const len2 = vx * vx + vz * vz;
+  if (!len2) return 0;
+  return Math.max(0, Math.min(1, ((x - ax) * vx + (z - az) * vz) / len2));
+}
+
+// ---- painting
+function paintZone(x, z) {
+  const i = Math.round(x / ZCELL), k = Math.round(z / ZCELL);
+  const cx = i * ZCELL, cz = k * ZCELL;
+  if (Math.abs(cx) > ZR - ZCELL || Math.abs(cz) > ZR - ZCELL) { toast('برّا حدود الخريطة'); return false; }
+  const key = zoneKey(i, k);
+  if (ZONES.get(key) === zoneType) return false;
+  if (typeof roadHit === 'function' && roadHit(cx, cz)) { toast('ده على الطريق — ارسم جنبه'); return false; }
+  if (typeof roadDist === 'function' && roadDist(cx, cz) > 20) { toast('لازم جنب طريق (٢٠ م)'); return false; }
+  if (!zoneCellFree(cx, cz, ZCELL, ZCELL)) { toast('فيه مبنى هنا'); return false; }
+  if (money < ZONE_COST) { toast('مش كفاية فلوس'); return false; }
+  ZONES.set(key, zoneType);
+  setMoney(money - ZONE_COST);
+  zoneDirty = true;
+  return true;
+}
+
+// ---- growth: demand drifts up, a zoned plot next to a road grows a building
+function zoneTint(seed) {
+  const TINTS = [0xf3e7d2, 0xdccbb0, 0xd0d7dd, 0xe6d3bd, 0xc7a98c, 0xb9c3ca, 0xd8b9a2, 0xaab3bb, 0xe9dcc4, 0xc9cfc6];
+  return TINTS[Math.abs(Math.floor(seed * 977)) % TINTS.length];
+}
+function rnd(seed) { const s = Math.sin(seed * 12.9898) * 43758.5453; return s - Math.floor(s); }
+function pickSpec(type, w, d, seed) {
+  const r1 = rnd(seed), r2 = rnd(seed + 3.7), r3 = rnd(seed + 8.1), r4 = rnd(seed + 15.3);
+  if (type === 'O') {
+    return { cat: 'tower', w, d, floors: 6 + Math.floor(r1 * 13), shape: r2 > 0.5 ? 'setback' : 'plain', fins: r3 > 0.45, roof: r4 > 0.5 ? 'ac' : 'mixed' };
+  }
+  if (type === 'C') {
+    const grounds = ['wide', 'cafe', 'row', 'pharmacy'];
+    return { cat: 'shop', w, d, floors: 2 + Math.floor(r1 * 3), ground: grounds[Math.floor(r2 * grounds.length)], roof: r3 > 0.5 ? 'ac' : 'tanks' };
+  }
+  if (type === 'I') {
+    return { cat: 'shop', w, d, floors: 1 + Math.floor(r1 * 2), ground: 'wide', roof: 'ac' };
+  }
+  const roofs = ['tanks', 'ac', 'mixed', 'dish', 'gable', 'gableGrey', 'steps', 'stairbox'];
+  return {
+    cat: 'res', w, d, floors: 2 + Math.floor(r1 * 9),
+    shape: r2 > 0.78 ? 'setback' : (r2 > 0.6 ? 'L' : 'plain'),
+    balconies: r3 > 0.35, roof: roofs[Math.floor(r4 * roofs.length)],
+  };
+}
+const ZBUCKETS = {};
+const ZMAT = {};
+for (const k of Object.keys(M)) {
+  const m = M[k].clone();
+  m.vertexColors = true;
+  ZMAT[k] = m;
+}
+const zcityGroup = new THREE.Group();
+zcityGroup.name = 'zoneCity';
+scene.add(zcityGroup);
+let zRebuildTimer = 0;
+function rebuildZoneCity() {
+  zRebuildTimer = 0;
+  for (let i = zcityGroup.children.length - 1; i >= 0; i--) {
+    const c = zcityGroup.children[i];
+    zcityGroup.remove(c);
+    if (c.geometry) c.geometry.dispose();
+  }
+  for (const k of Object.keys(ZBUCKETS)) {
+    const list = ZBUCKETS[k];
+    if (!list || !list.length) continue;
+    const geo = mergeGeometries(list, false);
+    if (!geo) continue;
+    const mesh = new THREE.Mesh(geo, ZMAT[k] || M[k]);
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    zcityGroup.add(mesh);
+  }
+  renderer.shadowMap.needsUpdate = true;
+}
+function queueRebuild() {
+  if (zRebuildTimer) return;
+  zRebuildTimer = setTimeout(rebuildZoneCity, 60);
+}
+function addZoneBuilding(spec, x, z, rot, tint, type, floors) {
+  const made = makeBuilding(spec);
+  const g = made.g;
+  const gy = (typeof terrainHeight === 'function' ? terrainHeight(x, z) : 0);
+  const m4 = new THREE.Matrix4().makeRotationY(rot);
+  m4.setPosition(x, gy, z);
+  const col = new THREE.Color(tint);
+  let tris = 0;
+  for (const k of Object.keys(g)) {
+    const arr = g[k];
+    if (!arr || !arr.length) continue;
+    const parts = arr.map((p) => (p.index ? p.toNonIndexed() : p));
+    const geo = mergeGeometries(parts, false);
+    if (!geo) continue;
+    geo.applyMatrix4(m4);
+    const n = geo.attributes.position.count;
+    const cbuf = new Float32Array(n * 3);
+    for (let i = 0; i < n; i++) { cbuf[i * 3] = col.r; cbuf[i * 3 + 1] = col.g; cbuf[i * 3 + 2] = col.b; }
+    geo.setAttribute('color', new THREE.BufferAttribute(cbuf, 3));
+    if (!geo.attributes.uv) {
+      geo.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(n * 2), 2));
+    }
+    tris += n / 3;
+    (ZBUCKETS[k] = ZBUCKETS[k] || []).push(geo);
+  }
+  const ex = Math.abs(Math.cos(rot)) > 0.5 ? spec.w : spec.d;
+  const ez = Math.abs(Math.cos(rot)) > 0.5 ? spec.d : spec.w;
+  ZBUILT.push({ x, z, ex, ez, type, floors, rot, tint });
+  ZSTATS.buildings++;
+  ZSTATS.tris += Math.round(tris);
+  // population/jobs ride on the existing model: a proxy entry with a synthetic item
+  const it = zoneItemFor(type, floors);
+  const proxy = new THREE.Object3D();
+  proxy.position.set(x, gy, z);
+  proxy.userData = { item: it.id, units: it.units, key: 'tree', x, z, gy, kind: 'zone', zoneType: type };
+  placedItems.push(proxy);
+  return true;
+}
+const ZSTATS = { buildings: 0, tris: 0 };
+// synthetic items so the existing population model counts zoned growth
+ALL_ITEMS.zres = { id: 'zres', name: 'سكن', cat: 'res', pop: 26, jobs: 4, cost: 0, unlock: 0 };
+ALL_ITEMS.zshop = { id: 'zshop', name: 'محلات', cat: 'shop', pop: 0, jobs: 42, cost: 0, unlock: 0 };
+ALL_ITEMS.zoff = { id: 'zoff', name: 'مكاتب', cat: 'admin', pop: 0, jobs: 96, cost: 0, unlock: 0 };
+ALL_ITEMS.zind = { id: 'zind', name: 'مصنع', cat: 'industry', pop: 0, jobs: 60, cost: 0, unlock: 0 };
+
+function zoneItemFor(type, floors) {
+  if (type === 'R') return { id: 'zres', units: Math.max(1, Math.round(floors * 1.6)) };
+  if (type === 'C') return { id: 'zshop', units: Math.max(1, Math.round(floors * 0.8)) };
+  if (type === 'O') return { id: 'zoff', units: Math.max(1, Math.round(floors * 0.5)) };
+  return { id: 'zind', units: 1 };
+}
+
+function attemptGrowth() {
+  const live = ZORDER.filter((t) => zoneDemand[t] > 0.15);
+  if (!live.length) return false;
+  let total = 0;
+  for (const t of live) total += zoneDemand[t];
+  let roll = Math.random() * total, type = live[0];
+  for (const t of live) { roll -= zoneDemand[t]; if (roll <= 0) { type = t; break; } }
+  const cells = [];
+  for (const [key, t] of ZONES) if (t === type) cells.push(key);
+  if (!cells.length) return false;
+  // sample a handful of candidate plots
+  for (let n = 0; n < 26; n++) {
+    const key = cells[Math.floor(Math.random() * cells.length)];
+    const [i, k] = key.split(',').map(Number);
+    const cx = i * ZCELL, cz = k * ZCELL;
+    if (!zoneCellFree(cx, cz, ZCELL, ZCELL)) continue;
+    const nr = nearestRoad(cx, cz);
+    if (!nr || nr.dist > 20) continue;
+    // face the street: front (+Z local) looks at the nearest road point
+    const nx = nr.px - cx, nz = nr.pz - cz;
+    if (Math.abs(nx) < 0.001 && Math.abs(nz) < 0.001) continue;
+    let rot = Math.atan2(nx, nz);
+    rot = Math.round(rot / (Math.PI / 2)) * (Math.PI / 2);
+    const alongX = Math.abs(Math.cos(rot)) > 0.5;
+    const maxW = Math.max(1, Math.round(nr.dist > 0 ? (nr.dist - 2) / ZCELL : 1));
+    let wCells = 1 + Math.floor(Math.random() * 4);
+    const dCells = Math.random() > 0.45 ? 3 : 2;
+    // keep the plot off the carriageway
+    if (nr.dist < (wCells > 1 ? 12 : 9)) wCells = 1;
+    // shrink the plot until every cell it covers is zoned the same way and empty
+    let ok = false;
+    for (let wc = wCells; wc >= 1; wc--) {
+      const ex = alongX ? wc * ZCELL : dCells * ZCELL;
+      const ez = alongX ? dCells * ZCELL : wc * ZCELL;
+      if (!zoneCellFree(cx, cz, ex, ez)) continue;
+      let allZoned = true;
+      for (let a = 0; a < wc && allZoned; a++) {
+        for (let b = 0; b < dCells && allZoned; b++) {
+          const ox = alongX ? (a - (wc - 1) / 2) * ZCELL : (b - (dCells - 1) / 2) * ZCELL;
+          const oz = alongX ? (b - (dCells - 1) / 2) * ZCELL : (a - (wc - 1) / 2) * ZCELL;
+          if (zoneAt(cx + ox, cz + oz) !== type) allZoned = false;
+        }
+      }
+      if (!allZoned) continue;
+      const bw = Math.max(4.2, wc * ZCELL - 1.6);
+      const bd = Math.max(4.2, dCells * ZCELL - 1.6);
+      const spec = pickSpec(type, bw, bd, (i * 31 + k * 17 + ZSTATS.buildings * 7.13));
+      const tint = zoneTint(i * 3.7 + k * 1.3 + ZSTATS.buildings * 0.61);
+      addZoneBuilding(spec, cx, cz, rot, tint, type, spec.floors);
+      // the plot belongs to the building now: clear the cells it covers
+      for (let a = 0; a < wc; a++) {
+        for (let b = 0; b < dCells; b++) {
+          const ox = alongX ? (a - (wc - 1) / 2) * ZCELL : (b - (dCells - 1) / 2) * ZCELL;
+          const oz = alongX ? (b - (dCells - 1) / 2) * ZCELL : (a - (wc - 1) / 2) * ZCELL;
+          ZONES.delete(zoneKey(Math.round((cx + ox) / ZCELL), Math.round((cz + oz) / ZCELL)));
+        }
+      }
+      zoneDemand[type] = Math.max(0.05, zoneDemand[type] - 0.16);
+      queueRebuild();
+      zoneDirty = true;
+      if (typeof recomputePop === 'function') recomputePop();
+      ok = true;
+      break;
+    }
+    if (ok) return true;
+  }
+  return false;
+}
+
+// ---- growth clock, folded into the existing per-frame update
+const _zonePrevUpdate = updateDynamic;
+updateDynamic = function (dt) {
+  _zonePrevUpdate(dt);
+  const step = Math.min(0.25, dt || 0.016);
+  for (const t of ZORDER) zoneDemand[t] = Math.min(1, zoneDemand[t] + step * 0.016);
+  if (growthOn) {
+    growthAcc += step;
+    if (growthAcc > 2.2) { growthAcc = 0; attemptGrowth(); }
+  }
+  if (zoneDirty) refreshZoneOverlay();
+  if (zoneMode && zCursorOn) updateZoneCursor();
+};
+
+// ---- painting input (capture phase so build/road tools never see it)
+let zPainting = false;
+let zCursorOn = false;
+const zCursor = new THREE.Mesh(
+  new THREE.PlaneGeometry(ZCELL, ZCELL).rotateX(-Math.PI / 2),
+  new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.3, depthWrite: false })
+);
+zCursor.visible = false;
+zCursor.renderOrder = 4;
+scene.add(zCursor);
+const zHit = new THREE.Vector3();
+function updateZoneCursor() {
+  if (!groundAt(zLastX, zLastY, zHit)) { zCursor.visible = false; return; }
+  const cx = Math.round(zHit.x / ZCELL) * ZCELL, cz = Math.round(zHit.z / ZCELL) * ZCELL;
+  const gy = (typeof terrainHeight === 'function' ? terrainHeight(cx, cz) : 0) + 0.12;
+  zCursor.position.set(cx, gy, cz);
+  zCursor.material.color.setHex(ZMETA[zoneType].col);
+  const near = typeof roadDist === 'function' ? roadDist(cx, cz) <= 20 : true;
+  zCursor.material.opacity = near ? 0.55 : 0.22;
+  zCursor.visible = true;
+}
+let zLastX = 0, zLastY = 0;
+window.addEventListener('pointerdown', (e) => {
+  if (!zoneMode) return;
+  e.stopPropagation();
+  e.preventDefault();
+  zPainting = true;
+  zLastX = e.clientX; zLastY = e.clientY;
+  if (groundAt(e.clientX, e.clientY, zHit)) paintZone(zHit.x, zHit.z);
+  if (typeof renderer !== 'undefined') renderer.shadowMap.needsUpdate = true;
+}, true);
+window.addEventListener('pointermove', (e) => {
+  if (!zoneMode) return;
+  zLastX = e.clientX; zLastY = e.clientY;
+  zCursorOn = true;
+  if (!zPainting) return;
+  e.stopPropagation();
+  if (groundAt(e.clientX, e.clientY, zHit)) paintZone(zHit.x, zHit.z);
+}, true);
+window.addEventListener('pointerup', (e) => {
+  if (!zoneMode) return;
+  zPainting = false;
+  e.stopPropagation();
+}, true);
+
+// ---- zones UI
+const zPanel = document.createElement('div');
+zPanel.id = 'zonePanel';
+zPanel.style.cssText = 'position:fixed;z-index:12;left:calc(10px + env(safe-area-inset-left));right:calc(10px + env(safe-area-inset-right));'
+  + 'bottom:calc(92px + env(safe-area-inset-bottom));display:none;flex-direction:column;gap:9px;padding:12px 12px 12px;'
+  + 'border-radius:16px;background:rgba(10,18,28,.94);border:1px solid rgba(120,190,255,.28);'
+  + 'box-shadow:0 10px 30px rgba(0,0,0,.5);backdrop-filter:blur(10px);color:#e6f1fa;font-family:system-ui;';
+zPanel.innerHTML = '<div style="display:flex;align-items:center;gap:8px">'
+  + '<b style="font:800 14px/1 system-ui;flex:1">المناطق — ارسم جنب الطريق</b>'
+  + '<button id="zClose" style="padding:9px 14px;border-radius:11px;border:0;background:linear-gradient(180deg,#e8503d,#b93225);color:#fff;font:800 13px/1 system-ui">✕ إلغاء</button>'
+  + '</div>'
+  + '<div id="zTypes" style="display:flex;gap:7px"></div>'
+  + '<div id="zBars" style="display:flex;gap:9px"></div>'
+  + '<div id="zInfo" style="font:700 11px/1.5 system-ui;color:#9fb6c9"></div>';
+document.body.appendChild(zPanel);
+const zTypesEl = zPanel.querySelector('#zTypes');
+const zBarsEl = zPanel.querySelector('#zBars');
+const zInfoEl = zPanel.querySelector('#zInfo');
+for (const t of ZORDER) {
+  const b = document.createElement('button');
+  b.dataset.zone = t;
+  b.innerHTML = '<span style="display:inline-block;width:9px;height:9px;border-radius:3px;margin-left:6px;background:#' + ZMETA[t].col.toString(16).padStart(6, '0') + '"></span>' + ZMETA[t].name;
+  b.style.cssText = 'flex:1;padding:12px 4px;border-radius:11px;border:1px solid rgba(120,190,255,.25);background:rgba(20,32,46,.9);color:#dbeaf7;font:800 12px/1 system-ui;display:flex;align-items:center;justify-content:center;gap:4px';
+  b.addEventListener('click', (ev) => {
+    ev.stopPropagation();
+    zoneType = t;
+    syncZoneUI();
+  });
+  zTypesEl.appendChild(b);
+}
+const zBarEls = {};
+for (const t of ZORDER) {
+  const wrap = document.createElement('div');
+  wrap.style.cssText = 'flex:1;display:flex;flex-direction:column;gap:4px;align-items:center';
+  const bar = document.createElement('div');
+  bar.style.cssText = 'width:100%;height:8px;border-radius:5px;background:rgba(255,255,255,.12);overflow:hidden';
+  const fill = document.createElement('div');
+  fill.style.cssText = 'height:100%;width:50%;background:#' + ZMETA[t].col.toString(16).padStart(6, '0') + ';transition:width .4s';
+  bar.appendChild(fill);
+  const lab = document.createElement('span');
+  lab.style.cssText = 'font:800 10px/1 system-ui;color:#9fb6c9';
+  lab.textContent = ZMETA[t].name;
+  wrap.appendChild(bar); wrap.appendChild(lab);
+  zBarsEl.appendChild(wrap);
+  zBarEls[t] = fill;
+}
+function syncZoneUI() {
+  for (const b of zTypesEl.children) {
+    const on = b.dataset.zone === zoneType;
+    b.style.background = on ? 'rgba(90,150,220,.85)' : 'rgba(20,32,46,.9)';
+    b.style.borderColor = on ? 'rgba(180,220,255,.9)' : 'rgba(120,190,255,.25)';
+  }
+}
+setInterval(() => {
+  if (!zoneMode) return;
+  for (const t of ZORDER) zBarEls[t].style.width = Math.round(zoneDemand[t] * 100) + '%';
+  zInfoEl.textContent = 'مباني: ' + ZSTATS.buildings + '  ·  خلايا ملوّنة: ' + ZONES.size
+    + '  ·  النمو: ' + (growthOn ? 'شغّال' : 'واقف') + '  ·  سعر الخلية $' + ZONE_COST;
+}, 600);
+function setZoneMode(on) {
+  zoneMode = !!on;
+  zPanel.style.display = zoneMode ? 'flex' : 'none';
+  zCursor.visible = false;
+  zCursorOn = false;
+  zPainting = false;
+  if (zoneMode) { syncZoneUI(); if (typeof toast === 'function') toast('اضغط على الأرض جنب الطريق عشان تحدد المنطقة'); }
+  if (typeof setBarActive === 'function') setBarActive(zoneMode ? 'zones' : null);
+}
+window.__toggleZones = function () { setZoneMode(!zoneMode); };
+zPanel.querySelector('#zClose').addEventListener('click', (e) => { e.stopPropagation(); setZoneMode(false); });
+window.addEventListener('keydown', (e) => { if (e.key === 'Escape' && zoneMode) setZoneMode(false); });
+// the toolbar's «مناطق» button opens this panel instead of the placeholder toast
+(function () {
+  const bar = document.getElementById('catbar');
+  if (!bar) return;
+  const old = bar.querySelector('button[data-k="zones"]');
+  if (!old) return;
+  const fresh = old.cloneNode(true);
+  fresh.addEventListener('click', (ev) => {
+    ev.stopPropagation();
+    if (zoneMode) { setZoneMode(false); return; }
+    if (typeof closePanel === 'function') closePanel();
+    if (window.__exitBuild) window.__exitBuild();
+    setZoneMode(true);
+  });
+  bar.replaceChild(fresh, old);
+})();
+window.__zones = {
+  get count() { return ZONES.size; },
+  get buildings() { return ZSTATS.buildings; },
+  get demand() { return { ...zoneDemand }; },
+  paint: paintZone,
+  grow: attemptGrowth,
+  setType: (t) => { zoneType = t; syncZoneUI(); },
+  open: () => setZoneMode(true),
+  close: () => setZoneMode(false),
+  toggleGrowth: () => { growthOn = !growthOn; return growthOn; },
+};
+
+// ---------------------------------------------------------------- test harness (?zones=1)
+(function () {
+  const q = new URLSearchParams(location.search);
+  if (!q.get('zones')) return;
+  const camAt = q.get('zcam');
+  setTimeout(() => {
+    try {
+      setZoneMode(true);
+      let painted = 0;
+      for (let i = -4; i <= 4; i++) {
+        for (let k = -5; k <= -1; k++) {
+          if (paintZone(i * ZCELL, k * ZCELL)) painted++;
+        }
+      }
+      let built = 0;
+      for (let n = 0; n < 24; n++) { if (attemptGrowth()) built++; }
+      if (typeof camera !== 'undefined' && typeof controls !== 'undefined') {
+        camera.position.set(0, 46, 62);
+        controls.target.set(0, 0, -18);
+        controls.update();
+      }
+      if (q.get('zpanel') === '0') setZoneMode(false);
+      document.title = 'ZONES painted=' + painted + ' cells=' + ZONES.size + ' built=' + ZSTATS.buildings
+        + ' pop=' + (typeof POP !== 'undefined' ? POP.residents : '?') + ' ver=' + document.querySelector('#ver').textContent;
+    } catch (err) {
+      document.title = 'ZONES ERROR ' + err.message;
+    }
+  }, 2600);
+})();
 
 // ---------------------------------------------------------------- controls
 const qLock = new URLSearchParams(location.search).get('q');
@@ -4103,7 +4591,7 @@ function updateHud(now) {
   hudState.tris = info.triangles;
   hudState.calls = info.calls;
   hudEl.textContent = 'FPS ' + String(hudState.fps).padStart(3, ' ') + '  ·  ' + hudState.ms.toFixed(1) + ' ms\n'
-    + (hudState.tris / 1000).toFixed(0) + 'k tris  ·  ' + hudState.calls + ' calls  ·  ' + quality + '  ·  v47' + (placedItems.length ? '·' + placedItems.length : '');
+    + (hudState.tris / 1000).toFixed(0) + 'k tris  ·  ' + hudState.calls + ' calls  ·  ' + quality + '  ·  v48' + (placedItems.length ? '·' + placedItems.length : '');
   hudEl.className = hudState.fps < 30 ? 'warn' : '';
 }
 function adaptQuality() {
