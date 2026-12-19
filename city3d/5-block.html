@@ -99,7 +99,7 @@
 </script>
 <div id="hud">starting…</div>
 <div id="loading"><div id="loadstate"></div><div>building city block…</div><div class="bar"><i></i></div></div>
-<div id="ver">v72</div>
+<div id="ver">v74</div>
 <div id="err"></div>
 <script type="importmap">
 { "imports": {
@@ -1293,6 +1293,17 @@ function treeGroup() {
 
 let placedKey = 'resA';
 let _placeWarned = false;
+// every placement refusal has a reason code; this turns it into a sentence the player can read
+function placeWhyText(code) {
+  switch (code) {
+    case 'road': return 'مش هنا — المبنى هيعدي على الطريق';
+    case 'occupied': return 'المكان مشغول — فيه مبنى تاني جنبه';
+    case 'money': return 'مش معاك فلوس كفاية';
+    case 'locked': return 'المبنى ده لسه مقفول — محتاج سكان أكتر';
+    case 'outside': return 'بره حدود البناء';
+    default: return 'مش قادر أحطه هنا';
+  }
+}
 function place(kind, x, z) {
   if (!kind || typeof x !== 'number' || typeof z !== 'number' || !isFinite(x) || !isFinite(z)) return null;
   const cost = COST[kind];
@@ -1397,7 +1408,7 @@ function footprintBlocked(x, z, w, d, rot) {
   if (typeof occupied !== 'undefined') {
     for (const o of occupied) {
       const ow = o.halfW || o.r, od = o.halfD || o.r;
-      if (Math.abs(o.x - x) < hw + ow - 0.6 && Math.abs(o.z - z) < hd + od - 0.6) return 'occupied';
+      if (Math.abs(o.x - x) < hw + ow - 1.2 && Math.abs(o.z - z) < hd + od - 1.2) return 'occupied';
     }
   }
   return '';
@@ -1542,7 +1553,7 @@ canvasEl.addEventListener('pointerup', (e) => {
   if (!groundAt(e.clientX, e.clientY, hitPoint)) return;
   const x = Math.round(hitPoint.x / 2) * 2;
   const z = Math.round(hitPoint.z / 2) * 2;
-  if (Math.abs(x) > 150 || Math.abs(z) > 150) return;
+  if (Math.abs(x) > 150 || Math.abs(z) > 150) { toast('بره حدود البناء'); return; }
   const it = typeof ALL_ITEMS !== 'undefined' ? ALL_ITEMS[tool] : null;
   if (it) {
     if (POP.residents < it.unlock) { toast('محتاج ' + it.unlock + ' ساكن الأول'); return; }
@@ -1555,7 +1566,7 @@ canvasEl.addEventListener('pointerup', (e) => {
   let made = null;
   try { made = placeAny(tool, x, z); } catch (err) { if (!window.__placeWarned) { window.__placeWarned = true; console.warn('place failed', err && err.message); } }
   if (made) { ghost.visible = false; exitBuild(); }
-  else toast('مش عارف أحطه هنا');
+  else toast(placeWhyText(window.__placeWhy));
 });
 
 // ---------------------------------------------------------------- drag to size
@@ -1640,7 +1651,7 @@ document.getElementById('rectOk').addEventListener('click', (ev) => {
   const { cx, cz, w, d, rot } = pendingRect;
   const made = placeAny(tool, cx, cz, { w, d, rot });
   clearRect();
-  if (made) exitBuild(); else toast('مش عارف أحطه هنا');
+  if (made) exitBuild(); else toast(placeWhyText(window.__placeWhy));
 });
 document.getElementById('rectNo').addEventListener('click', (ev) => { ev.stopPropagation(); clearRect(); });
 window.__dragMode = new URLSearchParams(location.search).get('drag') !== '0';
@@ -2865,9 +2876,12 @@ let catalogUpkeep = 0;
 function placeAny(kind, x, z, dims) {
   try {
   const item = ALL_ITEMS[kind];
-  if (!item) return place(kind, x, z);
-  if (kind === 'tree' && !COST[kind]) return null;
-  if (!window.__noUnlock && POP.residents < item.unlock) return null;
+  // every refusal records why, so the UI can say it in words instead of a shrug
+  const _why = (code) => { window.__placeWhy = code; return null; };
+  window.__placeWhy = '';
+  if (!item) { const r0 = place(kind, x, z); if (!r0 && !window.__placeWhy) window.__placeWhy = 'unknown'; return r0; }
+  if (kind === 'tree' && !COST[kind]) return _why('unknown');
+  if (!window.__noUnlock && POP.residents < item.unlock) return _why('locked');
   let cost = item.cost;
   let units = 1;
   const mm = (typeof MODEL_MAP !== 'undefined') ? MODEL_MAP[item.id] : null;
@@ -2880,7 +2894,7 @@ function placeAny(kind, x, z, dims) {
     const base = Math.max(1, (gg ? gg.w : 8) * (gg ? gg.d : 8));
     cost = Math.max(50, Math.round(item.cost * (dims.w * dims.d) / base / 50) * 50);
   }
-  if (money < cost) { moneyCard.classList.add('low'); setTimeout(() => moneyCard.classList.toggle('low', money < 400), 450); return null; }
+  if (money < cost) { moneyCard.classList.add('low'); setTimeout(() => moneyCard.classList.toggle('low', money < 400), 450); return _why('money'); }
   let obj;
   let fw, fd;
   if (dims && mm && units > 1) {
@@ -2900,10 +2914,16 @@ function placeAny(kind, x, z, dims) {
     obj = catalogModel(item);
     const bb0 = new THREE.Box3().setFromObject(obj);
     fw = Math.max(3, bb0.max.x - bb0.min.x); fd = Math.max(3, bb0.max.z - bb0.min.z);
+    // the player is shown a ghost footprint; test that, not the model's bounding box,
+    // otherwise a plot that looks legal on screen gets refused by a bigger invisible box
+    const gfp = (typeof itemFootprint === 'function') ? itemFootprint(kind) : null;
+    if (gfp) { fw = Math.min(fw, Math.max(3, gfp[0])); fd = Math.min(fd, Math.max(3, gfp[1])); }
   }
   if (typeof footprintBlocked === 'function') {
-    const why = footprintBlocked(x, z, fw, fd);
-    if (why) return null;
+    // test the footprint as it will actually stand: rotated like the preview, not its axis box
+    const fr = (dims && typeof dims.rot === 'number') ? dims.rot : 0;
+    const why = footprintBlocked(x, z, fw, fd, fr);
+    if (why) return _why(why);
   }
   const gy = typeof terrainHeight === 'function' ? terrainHeight(x, z) : 0;
   obj.position.set(x, gy + 0.02, z);
@@ -2915,6 +2935,7 @@ function placeAny(kind, x, z, dims) {
   placedItems.push(obj);
   occupied.push({ x, z, r: Math.max(5, fw / 2), halfW: (dims ? dims.w : fw) / 2, halfD: (dims ? dims.d : fd) / 2, units });
   setMoney(money - cost);
+  window.__placeWhy = '';
   window.__didBuild = true;
   if (typeof _onbProgress === 'function') _onbProgress();
   renderer.shadowMap.needsUpdate = true;
@@ -5711,6 +5732,107 @@ window.__dbg = function () {
   }, 2600);
 })();
 
+// ---------------------------------------------------------------- placement test (?place=1)
+// real diagonal road, six buildings placed along it, then two deliberate refusals whose
+// reason codes are read back from window.__placeWhy
+(function () {
+  const q = new URLSearchParams(location.search);
+  if (!q.get('place')) return;
+  setTimeout(() => {
+    try {
+      ROADS.push({ x1: -46, z1: -30, x2: 46, z2: 32, cost: 0 });
+      if (typeof rebuildRoads === 'function') rebuildRoads();
+      setMoney(999999);
+      window.__noUnlock = true;
+      const nx = 62, nz = -92, L = Math.hypot(nx, nz);
+      const rot = Math.atan2(32 - (-30), 46 - (-46));
+      let placed = 0, first = null;
+      for (let i = 0; i < 6; i++) {
+        const t = 0.12 + i * 0.13;
+        const x = (-46 + 92 * t) + (nx / L) * 19;
+        const z = (-30 + 62 * t) + (nz / L) * 19;
+        const o = placeAny('res2', x, z, { w: 16, d: 12, rot });
+        if (o) { placed++; if (!first) first = { x, z }; }
+      }
+      const onRoad = placeAny('res2', -46 + 92 * 0.5, -30 + 62 * 0.5, { w: 16, d: 12, rot });
+      const whyRoad = window.__placeWhy;
+      const dup = first ? placeAny('res2', first.x, first.z, { w: 16, d: 12, rot }) : 'nofirst';
+      const whyDup = window.__placeWhy;
+      if (typeof camera !== 'undefined' && typeof controls !== 'undefined') {
+        camera.position.set(6, 56, 78); controls.target.set(0, 0, -2); controls.update();
+      }
+      document.title = 'PLACE placed=' + placed + '/6 onRoad=' + (!!onRoad) + ' whyRoad=' + (whyRoad || '-')
+        + ' dup=' + (!!dup) + ' whyDup=' + (whyDup || '-') + ' ver=' + document.querySelector('#ver').textContent.trim();
+    } catch (e) { document.title = 'PLACE ERROR ' + e.message; }
+  }, 2600);
+})();
+
+// ---------------------------------------------------------------- placement sweep (?sweep=1)
+// tries placements that look legal (along a straight road, along a 34-degree road, on the kerb,
+// next to a neighbour, and inside every zone) and reports which condition refused each one.
+(function () {
+  const q = new URLSearchParams(location.search);
+  if (!q.get('sweep')) return;
+  setTimeout(() => {
+    try {
+      setMoney(999999);
+      window.__noUnlock = true;
+      ROADS.push({ x1: -70, z1: 34, x2: 70, z2: 34, cost: 0 });          // straight
+      ROADS.push({ x1: -60, z1: -26, x2: 40, z2: 34, cost: 0 });         // ~34 degrees
+      if (typeof rebuildRoads === 'function') rebuildRoads();
+      const rotA = 0, rotB = Math.atan2(34 - (-26), 40 - (-60));
+      const hist = {};
+      const note = (k, why) => { const key = k + ':' + (why || 'ok'); hist[key] = (hist[key] || 0) + 1; };
+      const tryAt = (k, x, z, rot) => {
+        const o = placeAny('res2', x, z, { w: 16, d: 12, rot });
+        note(k, o ? '' : (window.__placeWhy || 'unknown'));
+        return o;
+      };
+      // along the straight road, 19 m off the centre line (clear kerb)
+      let ok = 0;
+      for (let i = 0; i < 8; i++) if (tryAt('straight', -56 + i * 16, 34 + 19, rotA)) ok++;
+      // along the diagonal road, same offset along its normal
+      const nx = 34, nz = 60, L = Math.hypot(nx, nz);
+      let ok2 = 0;
+      for (let i = 0; i < 8; i++) {
+        const t = 0.06 + i * 0.115;
+        const x = -60 + 100 * t + (nz / L) * 19, z = -26 + 60 * t - (nx / L) * 19;
+        if (tryAt('diagonal', x, z, rotB)) ok2++;
+      }
+      // a second row right behind the first: neighbours must not block a legal plot
+      let ok3 = 0;
+      for (let i = 0; i < 5; i++) if (tryAt('neighbour', -56 + i * 16, 34 + 19 + 14, rotA)) ok3++;
+      // deliberately bad: on the asphalt
+      const onRoad = tryAt('onroad', 0, 34, rotA);
+      // and the kerb edge itself (should be refused only if it really touches the asphalt)
+      const kerb = tryAt('kerb', -40, 34 + 10, rotA);
+      // what the player sees vs what the model's own bounding box would have demanded
+      let fpNote = '';
+      try {
+        let worst = 0, worstId = '-';
+        for (const id of Object.keys(ALL_ITEMS)) {
+          const gg = ghostForItem(id);
+          if (!gg) continue;
+          const mo = catalogModel(ALL_ITEMS[id]);
+          const bb = new THREE.Box3().setFromObject(mo);
+          const mw = bb.max.x - bb.min.x, md = bb.max.z - bb.min.z;
+          scene.remove(mo);
+          const ratio = Math.max(mw / Math.max(0.1, gg.w), md / Math.max(0.1, gg.d));
+          if (ratio > worst) { worst = ratio; worstId = id + '(' + gg.w.toFixed(0) + 'x' + gg.d.toFixed(0) + ' vs ' + mw.toFixed(0) + 'x' + md.toFixed(0) + ')'; }
+        }
+        fpNote = ' worstGhostMismatch=' + worst.toFixed(2) + 'x ' + worstId;
+      } catch (e) { fpNote = ' fp? ' + e.message; }
+      const sorted = Object.keys(hist).sort().map((k) => k + '=' + hist[k]).join(' ');
+      document.title = 'SWEEP straight=' + ok + '/8 diagonal=' + ok2 + '/8 neighbour=' + ok3 + '/5'
+        + ' onRoad=' + (onRoad ? 'placed' : (window.__placeWhy || '-')) + ' kerb=' + (kerb ? 'placed' : 'refused')
+        + fpNote + ' | ' + sorted;
+      if (typeof camera !== 'undefined' && typeof controls !== 'undefined') {
+        camera.position.set(10, 62, 86); controls.target.set(0, 0, 20); controls.update();
+      }
+    } catch (e) { document.title = 'SWEEP ERROR ' + e.message; }
+  }, 2600);
+})();
+
 // ---------------------------------------------------------------- controls
 const qLock = new URLSearchParams(location.search).get('q');
 const controls = new OrbitControls(camera, renderer.domElement);
@@ -5758,7 +5880,7 @@ function updateHud(now) {
   hudState.tris = info.triangles;
   hudState.calls = info.calls;
   hudEl.textContent = 'FPS ' + String(hudState.fps).padStart(3, ' ') + '  ·  ' + hudState.ms.toFixed(1) + ' ms\n'
-    + (hudState.tris / 1000).toFixed(0) + 'k tris  ·  ' + hudState.calls + ' calls  ·  ' + quality + '  ·  v72' + (placedItems.length ? '·' + placedItems.length : '');
+    + (hudState.tris / 1000).toFixed(0) + 'k tris  ·  ' + hudState.calls + ' calls  ·  ' + quality + '  ·  v74' + (placedItems.length ? '·' + placedItems.length : '');
   hudEl.className = hudState.fps < 30 ? 'warn' : '';
 }
 const STARTED_AT = performance.now();
