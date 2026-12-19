@@ -747,9 +747,9 @@ uiStyle.textContent = `
   background:rgba(8,14,22,.62); border:1px solid rgba(140,180,220,.25); border-radius:999px;
   padding:6px 14px; backdrop-filter:blur(8px); -webkit-backdrop-filter:blur(8px); font-variant-numeric:tabular-nums; }
 #money.low { color:#ff9a9a; border-color:rgba(255,120,120,.5); }
-#tools { display:flex; gap:7px; pointer-events:auto; flex-wrap:wrap; justify-content:center; }
-#tools button { font:inherit; font-size:12.5px; color:#dbe7f3; background:rgba(10,18,28,.72);
-  border:1px solid rgba(140,180,220,.25); border-radius:12px; padding:9px 13px; min-width:62px;
+#tools { display:flex; gap:7px; pointer-events:auto; flex-wrap:wrap; justify-content:center; max-width:100%; }
+#tools button { font:inherit; font-size:13px; color:#dbe7f3; background:rgba(10,18,28,.72);
+  border:1px solid rgba(140,180,220,.25); border-radius:12px; padding:12px 13px; min-width:64px; min-height:44px;
   backdrop-filter:blur(10px); -webkit-backdrop-filter:blur(10px); cursor:pointer; }
 #tools button.on { background:rgba(60,150,235,.85); border-color:rgba(160,215,255,.8); color:#fff; }
 #tools button:active { transform:scale(.96); }
@@ -771,7 +771,7 @@ camBar.innerHTML = '<button id="camtop">من فوق</button><button id="camstree
 document.body.appendChild(camBar);
 const camStyle = document.createElement('style');
 camStyle.textContent = '#cam { position:fixed; top:calc(10px + env(safe-area-inset-top)); right:10px; z-index:6; display:flex; gap:6px; }'
-  + '#cam button { font:inherit; font-size:12px; color:#dbe7f3; background:rgba(10,18,28,.72); border:1px solid rgba(140,180,220,.25);'
+  + '#cam button { font:inherit; font-size:12.5px; min-height:40px; color:#dbe7f3; background:rgba(10,18,28,.72); border:1px solid rgba(140,180,220,.25);'
   + ' border-radius:11px; padding:8px 11px; backdrop-filter:blur(10px); -webkit-backdrop-filter:blur(10px); }'
   + '#cam button:active { transform:scale(.96); }';
 document.head.appendChild(camStyle);
@@ -1119,7 +1119,7 @@ function updateHud(now) {
   hudState.tris = info.triangles;
   hudState.calls = info.calls;
   hudEl.textContent = 'FPS ' + String(hudState.fps).padStart(3, ' ') + '  ·  ' + hudState.ms.toFixed(1) + ' ms\n'
-    + (hudState.tris / 1000).toFixed(0) + 'k tris  ·  ' + hudState.calls + ' calls  ·  ' + quality;
+    + (hudState.tris / 1000).toFixed(0) + 'k tris  ·  ' + hudState.calls + ' calls  ·  ' + quality + '  ·  v3';
   hudEl.className = hudState.fps < 30 ? 'warn' : '';
 }
 function adaptQuality() {
