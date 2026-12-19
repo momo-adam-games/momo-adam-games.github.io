@@ -71,7 +71,7 @@
 <div id="app"></div>
 <div id="hud">starting…</div>
 <div id="loading"><div id="loadstate"></div><div>building city block…</div><div class="bar"><i></i></div></div>
-<div id="ver">v55</div>
+<div id="ver">v56</div>
 <div id="err"></div>
 <script type="importmap">
 { "imports": {
@@ -1244,8 +1244,16 @@ function treeGroup() {
 }
 
 let placedKey = 'resA';
+let _placeWarned = false;
 function place(kind, x, z) {
+  if (!kind || typeof x !== 'number' || typeof z !== 'number' || !isFinite(x) || !isFinite(z)) return null;
   const cost = COST[kind];
+  const pool0 = KEYS[kind];
+  if (kind !== 'tree' && (!pool0 || !pool0.length)) {
+    if (!_placeWarned) { _placeWarned = true; console.warn('place: unknown building kind', kind); }
+    return null;
+  }
+  if (typeof cost !== 'number') return null;
   if (money < cost) { moneyCard.classList.add('low'); setTimeout(() => moneyCard.classList.toggle('low', money < 400), 450); return null; }
   let obj;
   if (kind === 'tree') { obj = treeGroup(); }
@@ -1491,7 +1499,8 @@ canvasEl.addEventListener('pointerup', (e) => {
     if (why === 'road') { toast('مش هنا — المبنى هيعدي على الطريق'); return; }
     if (why === 'occupied') { toast('المكان مشغول — فيه مبنى تاني'); return; }
   } else if (!roadClear(x, z, 2)) { toast('مش هنا — على الأسفلت'); return; }
-  const made = placeAny(tool, x, z);
+  let made = null;
+  try { made = placeAny(tool, x, z); } catch (err) { if (!window.__placeWarned) { window.__placeWarned = true; console.warn('place failed', err && err.message); } }
   if (made) { ghost.visible = false; exitBuild(); }
   else toast('مش عارف أحطه هنا');
 });
@@ -2726,8 +2735,10 @@ function catalogModel(item) {
 // ---- placement
 let catalogUpkeep = 0;
 function placeAny(kind, x, z, dims) {
+  try {
   const item = ALL_ITEMS[kind];
   if (!item) return place(kind, x, z);
+  if (kind === 'tree' && !COST[kind]) return null;
   if (!window.__noUnlock && POP.residents < item.unlock) return null;
   let cost = item.cost;
   let units = 1;
@@ -2781,6 +2792,10 @@ function placeAny(kind, x, z, dims) {
   renderer.shadowMap.needsUpdate = true;
   if (typeof startBuildAnim === 'function') startBuildAnim(obj);
   return obj;
+  } catch (err) {
+    if (!window.__placeAnyWarned) { window.__placeAnyWarned = true; console.warn('placeAny skipped', err && err.message); }
+    return null;
+  }
 }
 
 // ---- coverage + growth
@@ -3935,6 +3950,7 @@ window.__bulldoze = function () {
 };
 renderer.domElement.addEventListener('pointerup', (e) => {
   if (tool !== 'bulldoze') return;
+  try {
   if (!groundAt(e.clientX, e.clientY, hitPoint)) return;
   const px = hitPoint.x, pz = hitPoint.z;
   let best = -1, bestD = 9;
@@ -3967,6 +3983,9 @@ renderer.domElement.addEventListener('pointerup', (e) => {
     setMoney(money + Math.round((r.cost || 0) * 0.5));
     rebuildRoads();
     if (typeof toast === 'function') toast('الطريق اتشال');
+  }
+  } catch (err) {
+    if (!window.__bullWarned) { window.__bullWarned = true; console.warn('bulldoze skipped', err && err.message); }
   }
 }, true);
 // safety: never leave a build footprint on screen when no tool is selected
@@ -5215,7 +5234,7 @@ function updateHud(now) {
   hudState.tris = info.triangles;
   hudState.calls = info.calls;
   hudEl.textContent = 'FPS ' + String(hudState.fps).padStart(3, ' ') + '  ·  ' + hudState.ms.toFixed(1) + ' ms\n'
-    + (hudState.tris / 1000).toFixed(0) + 'k tris  ·  ' + hudState.calls + ' calls  ·  ' + quality + '  ·  v55' + (placedItems.length ? '·' + placedItems.length : '');
+    + (hudState.tris / 1000).toFixed(0) + 'k tris  ·  ' + hudState.calls + ' calls  ·  ' + quality + '  ·  v56' + (placedItems.length ? '·' + placedItems.length : '');
   hudEl.className = hudState.fps < 30 ? 'warn' : '';
 }
 function adaptQuality() {
