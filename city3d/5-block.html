@@ -34,6 +34,12 @@
     background:#3a1116; color:#ffd7d7; font-size:11px; border-radius:8px; white-space:pre-wrap;
     max-height:40%; overflow:auto; }
 
+  #onb { position:fixed; z-index:12; left:calc(58px + env(safe-area-inset-left)); top:calc(6px + env(safe-area-inset-top));
+    display:flex; align-items:center; gap:8px; max-width:min(52vw,420px); padding:5px 10px; border-radius:10px;
+    background:rgba(10,18,28,.82); border:1px solid rgba(120,190,255,.3); color:#dfeaf5;
+    font:600 11.5px/1.2 system-ui,sans-serif; direction:rtl; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  #onb button { flex:0 0 auto; width:22px; height:22px; border-radius:7px; border:1px solid rgba(255,255,255,.25);
+    background:rgba(255,255,255,.08); color:#eaf4ff; font:700 12px/1 system-ui; padding:0; }
   #ver { position:fixed; z-index:6; left:calc(8px + env(safe-area-inset-left)); top:calc(6px + env(safe-area-inset-top));
     font:700 11px/1 ui-monospace,monospace; color:#8fd0ff; background:rgba(8,14,22,.6); padding:4px 8px; border-radius:8px;
     border:1px solid rgba(120,190,255,.3); pointer-events:none; }
@@ -64,9 +70,8 @@
 </div>
 <div id="app"></div>
 <div id="hud">starting…</div>
-<div id="hint">drag to orbit · pinch to zoom</div>
 <div id="loading"><div id="loadstate"></div><div>building city block…</div><div class="bar"><i></i></div></div>
-<div id="ver">v30</div>
+<div id="ver">v31</div>
 <div id="err"></div>
 <script type="importmap">
 { "imports": {
@@ -2676,6 +2681,8 @@ function placeAny(kind, x, z, dims) {
   placedItems.push(obj);
   occupied.push({ x, z, r: Math.max(5, fw / 2), halfW: (dims ? dims.w : fw) / 2, halfD: (dims ? dims.d : fd) / 2 });
   setMoney(money - cost);
+  window.__didBuild = true;
+  if (typeof _onbProgress === 'function') _onbProgress();
   renderer.shadowMap.needsUpdate = true;
   if (typeof startBuildAnim === 'function') startBuildAnim(obj);
   return obj;
@@ -3255,6 +3262,8 @@ function commitRoad(a, b) {
   const cost = Math.round(len * SEG_COST);
   if (len < 3 || money < cost) return false;
   ROADS.push({ x1: a.x, z1: a.z, x2: b.x, z2: b.z, cost });
+  window.__didRoad = true;
+  if (typeof _onbProgress === 'function') _onbProgress();
   setMoney(money - cost);
   rebuildRoads();
   renderer.shadowMap.needsUpdate = true;
@@ -3583,21 +3592,38 @@ setInterval(() => {
     controls.target.z = Math.max(-R, Math.min(R, controls.target.z));
   } catch (e) {}
 }, 250);
-// ---- fullscreen toggle
+// ---- real fullscreen toggle (requested inside the click gesture)
 (function () {
   const b = document.createElement('button');
   b.id = 'fsBtn';
   b.textContent = 'كامل الشاشة';
-  b.style.cssText = 'position:fixed;z-index:9;left:calc(8px + env(safe-area-inset-left));bottom:calc(96px + env(safe-area-inset-bottom));'
-    + 'padding:9px 13px;border-radius:11px;border:1px solid rgba(120,190,255,.35);background:rgba(12,22,34,.9);'
+  b.style.cssText = 'position:fixed;z-index:11;left:calc(8px + env(safe-area-inset-left));bottom:calc(96px + env(safe-area-inset-bottom));'
+    + 'padding:10px 14px;border-radius:11px;border:1px solid rgba(120,190,255,.35);background:rgba(12,22,34,.92);'
     + 'color:#dbeaf7;font:700 12px/1 system-ui;';
-  b.addEventListener('click', async () => {
+  function fsEl() { return document.fullscreenElement || document.webkitFullscreenElement || null; }
+  function sync() { b.textContent = fsEl() ? 'خروج من كامل الشاشة' : 'كامل الشاشة'; }
+  b.addEventListener('click', (e) => {
+    e.stopPropagation();
+    const el = document.documentElement;
     try {
-      if (!document.fullscreenElement) await document.documentElement.requestFullscreen();
-      else await document.exitFullscreen();
-    } catch (e) {}
+      if (!fsEl()) {
+        const p = (el.requestFullscreen && el.requestFullscreen({ navigationUI: 'hide' }))
+          || (el.webkitRequestFullscreen && el.webkitRequestFullscreen());
+        if (p && p.then) p.then(() => {
+          try { if (screen.orientation && screen.orientation.lock) screen.orientation.lock('landscape').catch(() => {}); } catch (err) {}
+          sync();
+        }).catch(() => {});
+      } else {
+        const p = (document.exitFullscreen && document.exitFullscreen()) || (document.webkitExitFullscreen && document.webkitExitFullscreen());
+        if (p && p.then) p.then(sync).catch(() => {});
+      }
+    } catch (err) {}
+    setTimeout(sync, 400);
   });
+  document.addEventListener('fullscreenchange', sync);
+  document.addEventListener('webkitfullscreenchange', sync);
   document.body.appendChild(b);
+  window.__fsBtn = b;
 })();
 if (_qp.get('rect')) setTimeout(() => {
   enterBuild(_qp.get('rect') === '1' ? 'res2' : _qp.get('rect'));
@@ -3611,6 +3637,25 @@ if (_qp.get('rect')) setTimeout(() => {
   fire('pointermove', 0.46, 0.66);
   document.title = 'RECT w=' + (typeof drawState !== 'undefined' ? Math.round(drawState.w) + ' d=' + Math.round(drawState.d) : 'n/a');
 }, 2600);
+// ---- one-line onboarding strip (never covers the map, dismissible, remembered)
+(function () {
+  const ONB_KEY = 'cb_onb_done';
+  let done = false;
+  try { done = localStorage.getItem(ONB_KEY) === '1'; } catch (e) {}
+  if (done) return;
+  const bar = document.createElement('div');
+  bar.id = 'onb';
+  bar.innerHTML = '<span>اسحب بإصبع للتحريك · إصبعين للزووم · اختار من الشريط تحت</span>'
+    + '<button aria-label="إغلاق">✕</button>';
+  document.body.appendChild(bar);
+  const close = () => { try { localStorage.setItem(ONB_KEY, '1'); } catch (e) {} bar.remove(); };
+  bar.querySelector('button').addEventListener('click', (e) => { e.stopPropagation(); close(); });
+  setTimeout(() => { if (bar.isConnected) close(); }, 14000);
+  window.__onbClose = close;
+})();
+function _onbProgress() {
+  if (window.__didRoad && window.__didBuild && window.__onbClose) window.__onbClose();
+}
 
 // ---------------------------------------------------------------- controls
 const qLock = new URLSearchParams(location.search).get('q');
@@ -3659,7 +3704,7 @@ function updateHud(now) {
   hudState.tris = info.triangles;
   hudState.calls = info.calls;
   hudEl.textContent = 'FPS ' + String(hudState.fps).padStart(3, ' ') + '  ·  ' + hudState.ms.toFixed(1) + ' ms\n'
-    + (hudState.tris / 1000).toFixed(0) + 'k tris  ·  ' + hudState.calls + ' calls  ·  ' + quality + '  ·  v30' + (placedItems.length ? '·' + placedItems.length : '');
+    + (hudState.tris / 1000).toFixed(0) + 'k tris  ·  ' + hudState.calls + ' calls  ·  ' + quality + '  ·  v31' + (placedItems.length ? '·' + placedItems.length : '');
   hudEl.className = hudState.fps < 30 ? 'warn' : '';
 }
 function adaptQuality() {
