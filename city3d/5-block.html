@@ -981,6 +981,32 @@ function groundAt(clientX, clientY, out) {
   raycaster.setFromCamera(ndc, camera);
   return raycaster.ray.intersectPlane(groundPlane, out);
 }
+// capture phase: while painting roads, keep OrbitControls out of the gesture
+canvasEl.addEventListener('pointerdown', (e) => {
+  if (tool !== 'road') return;
+  e.stopPropagation();
+  e.preventDefault();
+  controls.enabled = false;
+  painting = true;
+  if (groundAt(e.clientX, e.clientY, hitPoint)) {
+    addRoadTile(Math.round(hitPoint.x / TILE), Math.round(hitPoint.z / TILE));
+    updatePreview(hitPoint.x, hitPoint.z);
+  }
+}, true);
+canvasEl.addEventListener('pointermove', (e) => {
+  if (tool !== 'road') return;
+  e.stopPropagation();
+  if (!groundAt(e.clientX, e.clientY, hitPoint)) return;
+  updatePreview(hitPoint.x, hitPoint.z);
+  if (painting) addRoadTile(Math.round(hitPoint.x / TILE), Math.round(hitPoint.z / TILE));
+}, true);
+canvasEl.addEventListener('pointerup', (e) => {
+  if (tool !== 'road') return;
+  e.stopPropagation();
+  painting = false;
+  controls.enabled = true;
+}, true);
+
 canvasEl.addEventListener('pointerdown', (e) => {
   downAt = { x: e.clientX, y: e.clientY, t: performance.now() };
   if (tool === 'road') {
