@@ -71,7 +71,7 @@
 <div id="app"></div>
 <div id="hud">starting…</div>
 <div id="loading"><div id="loadstate"></div><div>building city block…</div><div class="bar"><i></i></div></div>
-<div id="ver">v35</div>
+<div id="ver">v40</div>
 <div id="err"></div>
 <script type="importmap">
 { "imports": {
@@ -2890,7 +2890,10 @@ if (new URLSearchParams(location.search).get('demo2')) {
 // ---------------------------------------------------------------- roads v2: segments
 window.__roadV2 = true;
 const ROAD_W2 = 7.5;
-const SEG_COST = 12;          // per metre
+let roadW = 7.5;              // width chosen for the next road (6/12/18/24 m)
+let roadMode = 'straight';    // 'straight' | 'curve'
+const hwOf = (r) => (((r && r.w) || ROAD_W2) / 2);
+const SEG_COST = 12;          // per metre at 7.5 m wide
 const MIN_ROAD = 6;           // shortest allowed segment (one cell)
 const ROADS = [];
 const roadAsphalt = new THREE.MeshStandardMaterial({ map: M.asphalt.map, normalMap: M.asphalt.normalMap, roughnessMap: M.asphalt.roughnessMap, roughness: 1, metalness: 0, color: 0x6f767c, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 });
@@ -2905,8 +2908,11 @@ dashGeo2.rotateX(-Math.PI / 2);
 const dashMesh2 = new THREE.InstancedMesh(dashGeo2, lineMat, 3000);
 const junctionGeo = new THREE.CircleGeometry(ROAD_W2 / 2 + 0.9, 28);
 junctionGeo.rotateX(-Math.PI / 2);
+const crossGeo = new THREE.PlaneGeometry(1, 1);
+crossGeo.rotateX(-Math.PI / 2);
+const crossMesh = new THREE.InstancedMesh(crossGeo, lineMat, 1200);
 const junctionMesh2 = null; // junction pieces are built per joint below
-for (const m of [segMesh, walkMesh2, dashMesh2]) {
+for (const m of [segMesh, walkMesh2, dashMesh2, crossMesh]) {
   m.receiveShadow = true; m.castShadow = false; m.count = 0; m.frustumCulled = false; scene.add(m);
 }
 
@@ -2926,7 +2932,7 @@ let filletMesh = null;
 function rebuildRoads() {
   let si = 0, wi = 0, di = 0;
   const HW = ROAD_W2 / 2;
-  const SW = 0.85, SOFF = HW + SW;
+  const SW = 0.85;
   const joints = [];
   const cuts = ROADS.map(() => []);
   const lenOf = (r) => Math.hypot(r.x2 - r.x1, r.z2 - r.z1) || 1;
@@ -2948,14 +2954,16 @@ function rebuildRoads() {
       const endA = da < 0.6 || la - da < 0.6;
       const endB = db < 0.6 || lb - db < 0.6;
       if (endA && endB) continue;            // a shared endpoint, handled by the endpoint pass
-      const m = (HW + 0.5) / Math.max(0.4, sin);
+      const mA = (hwOf(A) + 0.5) / Math.max(0.4, sin);
+      const mB = (hwOf(B) + 0.5) / Math.max(0.4, sin);
+      const m = mA;
       const members = [];
       // the road that passes through keeps its asphalt continuous; only its sidewalks break
-      if (!endA) { cuts[i].push({ d: da, m }); members.push({ i, d: da, m }); }
-      if (!endB) { cuts[j].push({ d: db, m }); members.push({ i: j, d: db, m }); }
+      if (!endA) { cuts[i].push({ d: da, m: mA }); members.push({ i, d: da, m: mA }); }
+      if (!endB) { cuts[j].push({ d: db, m: mB }); members.push({ i: j, d: db, m: mB }); }
       // the road that ENDS here is pulled back to the other road's edge, sidewalks included
-      if (endA) { cuts[i].push({ d: da, m }); members.push({ i, d: da, m }); }
-      if (endB) { cuts[j].push({ d: db, m }); members.push({ i: j, d: db, m }); }
+      if (endA) { cuts[i].push({ d: da, m: mA }); members.push({ i, d: da, m: mA }); }
+      if (endB) { cuts[j].push({ d: db, m: mB }); members.push({ i: j, d: db, m: mB }); }
       joints.push({ x: A.x1 + rx * tc, z: A.z1 + rz * tc, members });
     }
   }
@@ -3009,9 +3017,10 @@ function rebuildRoads() {
   const range = (i, m, len, extra) => {
     let a0 = 0, a1 = len;
     const ex = extra || 0;
+    const hwI = hwOf(ROADS[i]);
     for (const c of cuts[i]) {
-      if (c.d <= len / 2) a0 = Math.max(a0, c.d + m + (c.m - HW) + ex);
-      else a1 = Math.min(a1, c.d - m - (c.m - HW) - ex);
+      if (c.d <= len / 2) a0 = Math.max(a0, c.d + m + (c.m - hwI) + ex);
+      else a1 = Math.min(a1, c.d - m - (c.m - hwI) - ex);
     }
     return [a0, a1];
   };
@@ -3034,25 +3043,27 @@ function rebuildRoads() {
       mesh.setMatrixAt(idx, dummy.matrix);
       return idx + 1;
     };
-    const [a0, a1] = [0, len];
-    si = put(0, len, ROAD_W2, 0.05, 0, segMesh, si);
+    const RW = r.w || ROAD_W2;
+    const HWr = RW / 2;
+    const SOFF = HWr + SW;
+    si = put(0, len, RW, 0.05, 0, segMesh, si);
     const [w0, w1] = range(i, SOFF + 1.1, len, SW + 0.6);
     wi = put(w0, w1, 1.7, 0.11 + ((i * 7) % 23) * 0.0007, SOFF, walkMesh2, wi);
     wi = put(w0, w1, 1.7, 0.11 + ((i * 7) % 23) * 0.0007, -SOFF, walkMesh2, wi);
     // thin white edge lines just inside the kerb
     for (const sgn of [-1, 1]) {
-      const [e0, e1] = range(i, HW + 1.2, len);
+      const [e0, e1] = range(i, HWr + 1.2, len);
       const EL = e1 - e0;
       if (EL > 2) {
         const mid2 = e0 + EL / 2;
-        dummy.position.set(r.x1 + ux * mid2 + Math.cos(ang) * (sgn * (HW - 0.45)), 0.075, r.z1 + uz * mid2 - Math.sin(ang) * (sgn * (HW - 0.45)));
+        dummy.position.set(r.x1 + ux * mid2 + Math.cos(ang) * (sgn * (HWr - 0.45)), 0.075, r.z1 + uz * mid2 - Math.sin(ang) * (sgn * (HWr - 0.45)));
         dummy.rotation.set(0, ang, 0);
         dummy.scale.set(0.12, 1, EL);
         dummy.updateMatrix();
         dashMesh2.setMatrixAt(di++, dummy.matrix);
       }
     }
-    const [d0, d1] = range(i, HW + 1.2, len);
+    const [d0, d1] = range(i, HWr + 1.2, len);
     const L = d1 - d0;
     const n = Math.max(0, Math.floor(L / 6.5));
     for (let k = 0; k < n; k++) {
@@ -3064,6 +3075,32 @@ function rebuildRoads() {
       dashMesh2.setMatrixAt(di++, dummy.matrix);
     }
   }
+  // pedestrian crossings: three bars across each road a little way back from the junction
+  let xi = 0;
+  for (const jn of joints) {
+    if (!jn.members || jn.members.length < 2) continue;
+    for (const mb of jn.members) {
+      const r = ROADS[mb.i]; if (!r) continue;
+      const L = lenOf(r);
+      const away = mb.d <= L / 2 ? 1 : -1;
+      const ux2 = ((r.x2 - r.x1) / L) * away, uz2 = ((r.z2 - r.z1) / L) * away;
+      const ang2 = Math.atan2(ux2, uz2);
+      const hwM = hwOf(r);
+      for (let k = 0; k < 3; k++) {
+        const at = hwM + 1.6 + k * 0.95;
+        dummy.position.set(jn.x + ux2 * at, 0.08, jn.z + uz2 * at);
+        dummy.rotation.set(0, ang2, 0);
+        dummy.scale.set(hwM * 1.7, 1, 0.42);
+        dummy.updateMatrix();
+        crossMesh.setMatrixAt(xi++, dummy.matrix);
+        if (xi >= 1190) break;
+      }
+      if (xi >= 1190) break;
+    }
+    if (xi >= 1190) break;
+  }
+  crossMesh.count = xi;
+  crossMesh.instanceMatrix.needsUpdate = true;
   if (new URLSearchParams(location.search).get('dbg')) {
     document.title = 'DBG ' + JSON.stringify({ segs: si, walks: wi, dashes: di, joints: joints.length,
       cuts: cuts.map((c) => c.map((x) => Math.round(x.d) + '/' + Math.round(x.m))) });
@@ -3078,7 +3115,7 @@ function rebuildRoads() {
       const r = ROADS[mb.i], L = lenOf(r);
       const away = mb.d <= L / 2 ? 1 : -1;
       const ux = ((r.x2 - r.x1) / L) * away, uz = ((r.z2 - r.z1) / L) * away;
-      return { a: Math.atan2(uz, ux), d: Math.atan2(HW + 0.85, Math.max(2.5, mb.m)) };
+      return { a: Math.atan2(uz, ux), d: Math.atan2(hwOf(ROADS[mb.i]) + 0.85, Math.max(2.5, mb.m)) };
     });
     for (let p = 0; p < info.length; p++) {
       for (let q = p + 1; q < info.length; q++) {
@@ -3086,7 +3123,8 @@ function rebuildRoads() {
         let g = ((a2 - a1) % (Math.PI * 2) + Math.PI * 2) % (Math.PI * 2);
         if (g > Math.PI) { const t = a1; a1 = a2; a2 = t; g = Math.PI * 2 - g; }
         if (g < 0.08 || g > Math.PI * 0.95) continue;
-        const geo = new THREE.RingGeometry(HW, HW + 1.7, 10, 1, -a2, g);
+        const hwJ = Math.max(hwOf(ROADS[jn.members[p].i]), hwOf(ROADS[jn.members[q].i]));
+        const geo = new THREE.RingGeometry(hwJ, hwJ + 1.7, 10, 1, -a2, g);
         geo.rotateX(-Math.PI / 2);
         geo.translate(jn.x, 0.115, jn.z);
         fil.push(geo);
@@ -3155,7 +3193,11 @@ function rebuildRoads() {
     const key = Math.round(jn.x) + ',' + Math.round(jn.z);
     if (seenJ.has(key)) continue;
     seenJ.add(key);
-    const g2 = new THREE.CircleGeometry(HW + 0.85, 26);
+    const hws = jn.members.map((mb) => hwOf(ROADS[mb.i]));
+    const hwMax = Math.max.apply(null, hws), hwMin = Math.min.apply(null, hws);
+    if (hwMax > hwMin * 1.55) continue;   // very different widths: no disc, it would bulge into a blob
+    const hwJ2 = (hwMax + hwMin) / 2;
+    const g2 = new THREE.CircleGeometry(hwJ2 + 0.7, 26);
     g2.rotateX(-Math.PI / 2);
     g2.translate(jn.x, 0.078, jn.z);
     jGeos.push(g2);
@@ -3183,7 +3225,7 @@ function distToSeg(px, pz, r) {
   return Math.hypot(px - (r.x1 + dx * t), pz - (r.z1 + dz * t));
 }
 function roadHit(x, z) {
-  for (const r of ROADS) if (distToSeg(x, z, r) <= ROAD_W2 / 2 + 1.5) return true;
+  for (const r of ROADS) if (distToSeg(x, z, r) <= hwOf(r) + 1.5) return true;
   return false;
 }
 window.__roads = ROADS;
@@ -3251,7 +3293,7 @@ function updateRoadPreview(px, pz) {
   if (!rdStart) return;
   const a = rdStart, b = rdCur || a;
   const len = Math.hypot(b.x - a.x, b.z - a.z);
-  const cost = Math.round(len * SEG_COST);
+  const cost = Math.round(len * SEG_COST * (roadW / ROAD_W2));
   const ok = money >= cost && len >= MIN_ROAD;
   roadPrevMat.color.setHex(ok ? 0x5fd08a : 0xe0644f);
   markMat.color.setHex(ok ? 0x9df0bb : 0xff9d86);
@@ -3263,12 +3305,13 @@ function updateRoadPreview(px, pz) {
   endDot.position.set(b.x, 0.135, b.z);
   roadPrevMesh.position.set((a.x + b.x) / 2, 0.09, (a.z + b.z) / 2);
   roadPrevMesh.rotation.set(0, Math.atan2(b.x - a.x, b.z - a.z), 0);
-  roadPrevMesh.scale.set(ROAD_W2, 1, Math.max(0.5, len));
+  roadPrevMesh.scale.set(roadW, 1, Math.max(0.5, len));
   roadTip.style.display = 'block';
   roadTip.style.left = Math.min(window.innerWidth - 150, Math.max(8, px + 12)) + 'px';
   roadTip.style.top = Math.max(8, pz - 42) + 'px';
-  roadTip.textContent = Math.round(len) + ' م · ' + cost.toLocaleString('en-US') + ' ج.م'
-    + (len < MIN_ROAD ? ' — أقل طول ٦ متر' : (ok ? ' · دوس تاني للتثبيت' : ' — الفلوس مش كفاية'));
+  roadTip.textContent = (ok ? '✓ ' : '✕ ') + Math.round(len) + ' م · عرض ' + Math.round(roadW) + ' م · '
+    + cost.toLocaleString('en-US') + ' ج.م'
+    + (len < MIN_ROAD ? ' — أقصر من ٦ م' : (ok ? ' · دوس تاني للتثبيت' : ' — الفلوس مش كفاية'));
   roadTip.style.color = ok ? '#eaf6ff' : '#ffb3a3';
 }
 function showRoadCancel(on) {
@@ -3284,6 +3327,64 @@ function showRoadCancel(on) {
   }
   el.style.display = on ? 'block' : 'none';
 }
+// road toolbar: mode (straight / curve) + width (6/12/18/24 m)
+let roadUI = null;
+function buildRoadUI() {
+  const el = document.createElement('div');
+  el.id = 'roadUI';
+  el.style.cssText = 'position:fixed;left:50%;transform:translateX(-50%);bottom:calc(92px + env(safe-area-inset-bottom));'
+    + 'z-index:9;display:none;gap:5px;align-items:center;padding:5px;border-radius:14px;'
+    + 'background:rgba(12,18,26,.88);border:1px solid rgba(120,190,255,.22);font:700 12.5px/1 system-ui;color:#eaf6ff;'
+    + 'box-shadow:0 6px 20px rgba(0,0,0,.35);';
+  const chip = (label, on, fn) => {
+    const b = document.createElement('button');
+    b.textContent = label;
+    b.style.cssText = 'padding:8px 9px;border-radius:9px;border:0;font:700 12px/1 system-ui;cursor:pointer;'
+      + 'background:' + (on ? '#2f7ff0' : 'rgba(255,255,255,.08)') + ';color:' + (on ? '#fff' : '#cfe2f5') + ';';
+    b.onclick = (ev) => { ev.stopPropagation(); ev.preventDefault(); fn(); buildRoadUIRefresh(); };
+    return b;
+  };
+  el.appendChild(chip('مستقيم', roadMode === 'straight', () => { roadMode = 'straight'; }));
+  el.appendChild(chip('منحنى', roadMode === 'curve', () => { roadMode = 'curve'; }));
+  const sep = document.createElement('span');
+  sep.style.cssText = 'width:1px;height:20px;background:rgba(255,255,255,.18);margin:0 2px;';
+  el.appendChild(sep);
+  for (const w of [6, 12, 18, 24]) {
+    el.appendChild(chip(String(w) + ' م', Math.abs(roadW - w) < 0.01, () => { roadW = w; }));
+  }
+  document.body.appendChild(el);
+  roadUI = el;
+}
+function buildRoadUIRefresh() {
+  if (!roadUI) return;
+  roadUI.innerHTML = '';
+  const chip = (label, on, fn) => {
+    const b = document.createElement('button');
+    b.textContent = label;
+    b.style.cssText = 'padding:8px 9px;border-radius:9px;border:0;font:700 12px/1 system-ui;cursor:pointer;'
+      + 'background:' + (on ? '#2f7ff0' : 'rgba(255,255,255,.08)') + ';color:' + (on ? '#fff' : '#cfe2f5') + ';';
+    b.onclick = (ev) => { ev.stopPropagation(); ev.preventDefault(); fn(); buildRoadUIRefresh(); };
+    return b;
+  };
+  roadUI.appendChild(chip('مستقيم', roadMode === 'straight', () => { roadMode = 'straight'; }));
+  roadUI.appendChild(chip('منحنى', roadMode === 'curve', () => { roadMode = 'curve'; }));
+  const sep = document.createElement('span');
+  sep.style.cssText = 'width:1px;height:18px;background:rgba(255,255,255,.18);margin:0 1px;';
+  roadUI.appendChild(sep);
+  for (const w of [6, 12, 18, 24]) {
+    roadUI.appendChild(chip(String(w) + ' م', Math.abs(roadW - w) < 0.01, () => { roadW = w; }));
+  }
+}
+buildRoadUI();
+setInterval(() => {
+  if (!roadUI) return;
+  const onRoad = (typeof tool !== 'undefined' && tool === 'road');
+  roadUI.style.display = onRoad ? 'flex' : 'none';
+  const bh = document.getElementById('buildHint');
+  if (bh && onRoad) bh.style.display = 'none';
+}, 400);
+window.__roadMode = (m) => { roadMode = m; buildRoadUIRefresh(); };
+window.__roadW = (w) => { roadW = w; buildRoadUIRefresh(); };
 function cancelRoad() {
   (window.__tapLog = window.__tapLog || []).push('cancel');
   rdStart = null; rdCur = null;
@@ -3295,12 +3396,46 @@ function cancelRoad() {
 function commitRoad(a, b) {
   (window.__tapLog = window.__tapLog || []).push('commit ' + Math.round(a.x) + ',' + Math.round(a.z) + '->' + Math.round(b.x) + ',' + Math.round(b.z));
   const len = Math.hypot(b.x - a.x, b.z - a.z);
-  const cost = Math.round(len * SEG_COST);
-  if (len < MIN_ROAD || money < cost) { if (typeof toast === 'function') toast('أقل طول للطريق ' + MIN_ROAD + ' متر'); return false; }
-  ROADS.push({ x1: a.x, z1: a.z, x2: b.x, z2: b.z, cost });
+  const cost = Math.round(len * SEG_COST * (roadW / ROAD_W2));
+  if (len < MIN_ROAD) { if (typeof toast === 'function') toast('أقصر من ٦ متر'); return false; }
+  if (money < cost) { if (typeof toast === 'function') toast('الفلوس مش كفاية'); return false; }
+  ROADS.push({ x1: a.x, z1: a.z, x2: b.x, z2: b.z, cost, w: roadW });
   window.__didRoad = true;
   if (typeof _onbProgress === 'function') _onbProgress();
   setMoney(money - cost);
+  rebuildRoads();
+  renderer.shadowMap.needsUpdate = true;
+  return true;
+}
+// a curve from a to b: quadratic arc bulging to one side, drawn as short straight pieces
+function commitCurve(a, b) {
+  const len = Math.hypot(b.x - a.x, b.z - a.z);
+  if (len < MIN_ROAD) { if (typeof toast === 'function') toast('أقصر من ٦ متر'); return false; }
+  const mx = (a.x + b.x) / 2, mz = (a.z + b.z) / 2;
+  const nx = -(b.z - a.z) / (len || 1), nz = (b.x - a.x) / (len || 1);
+  const bulge = Math.min(len * 0.34, 42);
+  const cx = mx + nx * bulge, cz = mz + nz * bulge;
+  const N = Math.max(4, Math.min(10, Math.round(len / 9)));
+  let prev = { x: a.x, z: a.z };
+  let spent = 0;
+  for (let k = 1; k <= N; k++) {
+    const t = k / N;
+    const it = (1 - t) * (1 - t), mt = 2 * (1 - t) * t, tt = t * t;
+    const x = Math.round((it * a.x + mt * cx + tt * b.x) * 2) / 2;
+    const z = Math.round((it * a.z + mt * cz + tt * b.z) * 2) / 2;
+    const dl = Math.hypot(x - prev.x, z - prev.z);
+    spent += Math.round(dl * SEG_COST * (roadW / ROAD_W2));
+    ROADS.push({ x1: prev.x, z1: prev.z, x2: x, z2: z, cost: 0, w: roadW });
+    prev = { x, z };
+  }
+  if (money < spent) {
+    for (let k = 0; k < N; k++) ROADS.pop();
+    if (typeof toast === 'function') toast('الفلوس مش كفاية للمنحنى');
+    return false;
+  }
+  setMoney(money - spent);
+  window.__didRoad = true;
+  if (typeof _onbProgress === 'function') _onbProgress();
   rebuildRoads();
   renderer.shadowMap.needsUpdate = true;
   return true;
@@ -3343,7 +3478,8 @@ canvas2.addEventListener('pointerup', (e) => {
     return;
   }
   if (Math.hypot(p.x - rdStart.x, p.z - rdStart.z) < 2.5) { cancelRoad(); return; }
-  if (commitRoad(rdStart, p)) {                // chain: the end becomes the next start
+  const okCommit = roadMode === 'curve' ? commitCurve(rdStart, p) : commitRoad(rdStart, p);
+  if (okCommit) {                // chain: the end becomes the next start
     rdStart = { x: p.x, z: p.z }; rdCur = rdStart;
     startRing.visible = true; startRing.position.set(p.x, 0.13, p.z);
     endRing.visible = endDot.visible = false;
@@ -3559,6 +3695,22 @@ if (_qp.get('taptest')) setTimeout(() => {
   document.title = 'TAPTAP added=' + (ROADS.length - before) + ' log=' + JSON.stringify(window.__tapLog || []) + ' total=' + ROADS.length
     + ' anchor=' + (typeof rdStart !== 'undefined' && rdStart ? Math.round(rdStart.x) + ',' + Math.round(rdStart.z) : 'none');
 }, 2600);
+if (_qp.get('curve')) setTimeout(() => {
+  const W = parseFloat(_qp.get('rw') || '12');
+  window.__roadW(W);
+  window.__roadMode('curve');
+  enterBuild('road');
+  const A = { x: -60, z: -20 }, B = { x: 10, z: 10 };
+  commitCurve(A, B);
+  window.__roadMode('straight');
+  commitRoad({ x: 10, z: 10 }, { x: 10, z: 90 });
+  commitRoad({ x: 10, z: 10 }, { x: 90, z: 10 });
+  window.__roadW(6);
+  commitRoad({ x: -60, z: -20 }, { x: -60, z: 60 });
+  window.__roadW(24);
+  commitRoad({ x: -60, z: 60 }, { x: 10, z: 90 });
+  document.title = 'CURVE roads=' + ROADS.length + ' widths=' + ROADS.map((r) => r.w).join(',');
+}, 2600);
 if (_qp.get('cam') === 'top') setTimeout(() => {
   const tx = parseFloat(_qp.get('x') || '18'), tz = parseFloat(_qp.get('z') || '40'), h = parseFloat(_qp.get('h') || '46');
   camera.position.set(tx - 0.001, h, tz + 0.001);
@@ -3745,7 +3897,7 @@ function updateHud(now) {
   hudState.tris = info.triangles;
   hudState.calls = info.calls;
   hudEl.textContent = 'FPS ' + String(hudState.fps).padStart(3, ' ') + '  ·  ' + hudState.ms.toFixed(1) + ' ms\n'
-    + (hudState.tris / 1000).toFixed(0) + 'k tris  ·  ' + hudState.calls + ' calls  ·  ' + quality + '  ·  v35' + (placedItems.length ? '·' + placedItems.length : '');
+    + (hudState.tris / 1000).toFixed(0) + 'k tris  ·  ' + hudState.calls + ' calls  ·  ' + quality + '  ·  v40' + (placedItems.length ? '·' + placedItems.length : '');
   hudEl.className = hudState.fps < 30 ? 'warn' : '';
 }
 function adaptQuality() {
