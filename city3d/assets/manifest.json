@@ -1,64 +1,168 @@
 {
-  "version": "v32",
-  "license": "CC0 1.0",
-  "source": "Kenney (kenney.nl) via github.com/shorepine/kenney",
-  "note": "colormap.png atlas embedded in each GLB as a data URI",
-  "items": [
-    {
-      "name": "houseA",
-      "type": "building",
-      "file": "building-type-h.glb",
-      "bytes": 81088,
-      "kit": "city-suburban",
-      "license": "CC0"
-    },
-    {
-      "name": "blockA",
-      "type": "building",
-      "file": "building-type-a.glb",
-      "bytes": 114328,
-      "kit": "city-suburban",
-      "license": "CC0"
-    },
-    {
-      "name": "blockB",
-      "type": "building",
-      "file": "building-c.glb",
-      "bytes": 117476,
-      "kit": "city-commercial",
-      "license": "CC0"
-    },
-    {
-      "name": "blockC",
-      "type": "building",
-      "file": "building-type-c.glb",
-      "bytes": 115316,
-      "kit": "city-suburban",
-      "license": "CC0"
-    },
-    {
-      "name": "shopA",
-      "type": "building",
-      "file": "building-a.glb",
-      "bytes": 123624,
-      "kit": "city-commercial",
-      "license": "CC0"
-    },
-    {
-      "name": "shopB",
-      "type": "building",
-      "file": "building-h.glb",
-      "bytes": 142072,
-      "kit": "city-commercial",
-      "license": "CC0"
-    },
-    {
-      "name": "officeA",
-      "type": "building",
-      "file": "building-e.glb",
-      "bytes": 142892,
-      "kit": "city-commercial",
-      "license": "CC0"
-    }
-  ]
+ "version": "v54",
+ "license": "CC0 1.0",
+ "source": "Kenney (kenney.nl) via github.com/shorepine/kenney",
+ "note": "colormap.png atlas embedded in each GLB as a data URI",
+ "items": [
+  {
+   "name": "houseA",
+   "type": "building",
+   "file": "building-type-h.glb",
+   "bytes": 81088,
+   "kit": "city-suburban",
+   "license": "CC0"
+  },
+  {
+   "name": "blockA",
+   "type": "building",
+   "file": "building-type-a.glb",
+   "bytes": 114328,
+   "kit": "city-suburban",
+   "license": "CC0"
+  },
+  {
+   "name": "blockB",
+   "type": "building",
+   "file": "building-c.glb",
+   "bytes": 117476,
+   "kit": "city-commercial",
+   "license": "CC0"
+  },
+  {
+   "name": "blockC",
+   "type": "building",
+   "file": "building-type-c.glb",
+   "bytes": 115316,
+   "kit": "city-suburban",
+   "license": "CC0"
+  },
+  {
+   "name": "shopA",
+   "type": "building",
+   "file": "building-a.glb",
+   "bytes": 123624,
+   "kit": "city-commercial",
+   "license": "CC0"
+  },
+  {
+   "name": "shopB",
+   "type": "building",
+   "file": "building-h.glb",
+   "bytes": 142072,
+   "kit": "city-commercial",
+   "license": "CC0"
+  },
+  {
+   "name": "officeA",
+   "type": "building",
+   "file": "building-e.glb",
+   "bytes": 142892,
+   "kit": "city-commercial",
+   "license": "CC0"
+  },
+  {
+   "name": "sub-a",
+   "type": "res",
+   "file": "sub-a.glb",
+   "bytes": 98604,
+   "kit": "city-suburban",
+   "license": "CC0"
+  },
+  {
+   "name": "sub-b",
+   "type": "res",
+   "file": "sub-b.glb",
+   "bytes": 146720,
+   "kit": "city-suburban",
+   "license": "CC0"
+  },
+  {
+   "name": "sub-c",
+   "type": "res",
+   "file": "sub-c.glb",
+   "bytes": 99592,
+   "kit": "city-suburban",
+   "license": "CC0"
+  },
+  {
+   "name": "sub-d",
+   "type": "res",
+   "file": "sub-d.glb",
+   "bytes": 147368,
+   "kit": "city-suburban",
+   "license": "CC0"
+  },
+  {
+   "name": "sub-e",
+   "type": "res",
+   "file": "sub-e.glb",
+   "bytes": 145512,
+   "kit": "city-suburban",
+   "license": "CC0"
+  },
+  {
+   "name": "sub-f",
+   "type": "res",
+   "file": "sub-f.glb",
+   "bytes": 138536,
+   "kit": "city-suburban",
+   "license": "CC0"
+  },
+  {
+   "name": "cm-a",
+   "type": "shop",
+   "file": "cm-a.glb",
+   "bytes": 108936,
+   "kit": "city-commercial",
+   "license": "CC0"
+  },
+  {
+   "name": "cm-b",
+   "type": "shop",
+   "file": "cm-b.glb",
+   "bytes": 106408,
+   "kit": "city-commercial",
+   "license": "CC0"
+  },
+  {
+   "name": "cm-c",
+   "type": "shop",
+   "file": "cm-c.glb",
+   "bytes": 102788,
+   "kit": "city-commercial",
+   "license": "CC0"
+  },
+  {
+   "name": "cm-d",
+   "type": "shop",
+   "file": "cm-d.glb",
+   "bytes": 95160,
+   "kit": "city-commercial",
+   "license": "CC0"
+  },
+  {
+   "name": "sky-skyscraper-a",
+   "type": "office",
+   "file": "sky-skyscraper-a.glb",
+   "bytes": 111336,
+   "kit": "city-commercial",
+   "license": "CC0"
+  },
+  {
+   "name": "ind-a",
+   "type": "industry",
+   "file": "ind-a.glb",
+   "bytes": 176884,
+   "kit": "city-industrial",
+   "license": "CC0"
+  },
+  {
+   "name": "ind-b",
+   "type": "industry",
+   "file": "ind-b.glb",
+   "bytes": 211608,
+   "kit": "city-industrial",
+   "license": "CC0"
+  }
+ ]
 }
