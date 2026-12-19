@@ -99,7 +99,7 @@
 </script>
 <div id="hud">starting…</div>
 <div id="loading"><div id="loadstate"></div><div>building city block…</div><div class="bar"><i></i></div></div>
-<div id="ver">v62</div>
+<div id="ver">v63</div>
 <div id="err"></div>
 <script type="importmap">
 { "imports": {
@@ -5425,6 +5425,80 @@ window.__dbg = function () {
   };
 };
 
+// ---------------------------------------------------------------- city panel: every number comes from the simulation
+(function () {
+  const btn = document.createElement('button');
+  btn.id = 'cityBtn';
+  btn.textContent = '🏙️ إدارة';
+  // sits under the minimap on the left, clear of the day/night and view buttons on the right
+  btn.style.cssText = 'position:fixed;z-index:12;left:calc(10px + env(safe-area-inset-left));'
+    + 'top:calc(226px + env(safe-area-inset-top));padding:10px 12px;border-radius:12px;border:1px solid rgba(120,190,255,.35);'
+    + 'background:rgba(12,22,34,.92);color:#dbeaf7;font:800 12px/1 system-ui;touch-action:manipulation';
+  document.body.appendChild(btn);
+
+  const panel = document.createElement('div');
+  panel.id = 'cityPanel';
+  panel.style.cssText = 'position:fixed;z-index:13;left:calc(10px + env(safe-area-inset-left));right:calc(10px + env(safe-area-inset-right));'
+    + 'top:calc(268px + env(safe-area-inset-top));max-height:calc(100dvh - 380px);overflow:auto;display:none;'
+    + 'flex-direction:column;gap:8px;padding:12px;border-radius:16px;background:rgba(10,18,28,.96);'
+    + 'border:1px solid rgba(120,190,255,.28);box-shadow:0 12px 34px rgba(0,0,0,.55);color:#e6f1fa;font:12px/1.5 system-ui;';
+  document.body.appendChild(panel);
+
+  const stat = (label, val) => '<div style="flex:1 1 45%;background:rgba(20,34,48,.85);border:1px solid rgba(60,90,115,.7);'
+    + 'border-radius:10px;padding:7px 9px"><span style="display:block;color:#93aec2;font-size:10px">' + label + '</span>'
+    + '<b style="font-size:15px;color:#8fe0b2">' + val + '</b></div>';
+  const bar = (label, v) => '<div style="display:flex;align-items:center;gap:8px;margin:3px 0">'
+    + '<span style="width:78px;color:#9fb6c9;font-size:11px">' + label + '</span>'
+    + '<div style="flex:1;height:7px;background:rgba(255,255,255,.12);border-radius:6px;overflow:hidden">'
+    + '<i style="display:block;height:100%;width:' + Math.round(v * 100) + '%;background:linear-gradient(90deg,#d29a46,#5ad09b)"></i></div>'
+    + '<span style="width:34px;text-align:left;font-size:11px;color:#cfe2f5">' + Math.round(v * 100) + '%</span></div>';
+
+  function render() {
+    const res = POP.residents, cap = POP.capacity || 0;
+    const occPct = cap ? Math.round((res / cap) * 100) : 0;
+    let okCells = 0, roadCells = 0, busyCells = 0;
+    refreshZoneStatus();
+    for (const [key] of ZONES) {
+      const st = ZBLOCK.get(key);
+      if (st === 'road') roadCells++; else if (st === 'busy') busyCells++; else okCells++;
+    }
+    const cov = (typeof COVER !== 'undefined') ? COVER : {};
+    panel.innerHTML = '<div style="display:flex;align-items:center;gap:8px">'
+      + '<b style="flex:1;font:800 14px/1 system-ui">إدارة المدينة</b>'
+      + '<button id="cityClose" style="padding:8px 12px;border-radius:10px;border:1px solid rgba(150,90,80,.8);'
+      + 'background:rgba(115,53,45,.9);color:#ffe9e4;font:800 12px/1 system-ui">إغلاق ✕</button></div>'
+      + '<div style="display:flex;flex-wrap:wrap;gap:7px">'
+      + stat('السكان', res.toLocaleString('en-US'))
+      + stat('السعة', cap.toLocaleString('en-US'))
+      + stat('نسبة الإشغال', occPct + '%')
+      + stat('الوظايف', (POP.jobs || 0).toLocaleString('en-US'))
+      + stat('عاطلين', (POP.unemployed || 0).toLocaleString('en-US'))
+      + stat('الخزينة', '$' + Math.round(money).toLocaleString('en-US'))
+      + '</div>'
+      + '<div style="color:#86c9ff;font-weight:800;margin-top:4px">الخدمات (تغطية فعلية)</div>'
+      + bar('تعليم', cov.edu || 0) + bar('صحة', cov.health || 0) + bar('أمان', cov.safety || 0)
+      + bar('كهرباء', cov.power || 0) + bar('مياه', cov.water || 0) + bar('حدائق', cov.park || 0)
+      + '<div style="color:#86c9ff;font-weight:800;margin-top:4px">المناطق والنمو</div>'
+      + '<div style="color:#cfe2f5">خلايا ملوّنة: ' + ZONES.size + ' · جاهزة للبناء: ' + okCells
+      + ' · بعيدة عن طريق: ' + roadCells + ' · مشغولة: ' + busyCells + '</div>'
+      + '<div style="color:#cfe2f5">مباني مكتملة: ' + ZSTATS.buildings + ' · مواقع تحت الإنشاء: ' + SITES.length + '</div>'
+      + bar('طلب سكني', zoneDemand.R) + bar('طلب تجاري', zoneDemand.C)
+      + bar('طلب صناعي', zoneDemand.I) + bar('طلب إداري', zoneDemand.O)
+      + '<div style="color:#8da6b8;font-size:10px;margin-top:4px">كل رقم هنا مقروء من المحاكاة نفسها: السكان من المباني المكتملة، '
+      + 'والتغطية من تغطية الخدمات الفعلية، والطلب من نسبة الإشغال والوظايف. مفيش ضرائب ولا ميزانية دورية في البناء ده، '
+      + 'فمفيش مؤشرات ليها هنا بدل ما نعرض أرقام وهمية.</div>';
+    panel.querySelector('#cityClose').addEventListener('click', (e) => { e.stopPropagation(); toggle(false); });
+  }
+  function toggle(open) {
+    panel.style.display = open ? 'flex' : 'none';
+    btn.textContent = open ? '🏙️ إغلاق' : '🏙️ إدارة';
+    if (open) render();
+  }
+  btn.addEventListener('click', (e) => { e.stopPropagation(); toggle(panel.style.display !== 'flex'); });
+  setInterval(() => { if (panel.style.display === 'flex') render(); }, 2200);
+  window.__cityPanel = { open: () => toggle(true), close: () => toggle(false) };
+})();
+
 // ---------------------------------------------------------------- controls
 const qLock = new URLSearchParams(location.search).get('q');
 const controls = new OrbitControls(camera, renderer.domElement);
@@ -5472,7 +5546,7 @@ function updateHud(now) {
   hudState.tris = info.triangles;
   hudState.calls = info.calls;
   hudEl.textContent = 'FPS ' + String(hudState.fps).padStart(3, ' ') + '  ·  ' + hudState.ms.toFixed(1) + ' ms\n'
-    + (hudState.tris / 1000).toFixed(0) + 'k tris  ·  ' + hudState.calls + ' calls  ·  ' + quality + '  ·  v62' + (placedItems.length ? '·' + placedItems.length : '');
+    + (hudState.tris / 1000).toFixed(0) + 'k tris  ·  ' + hudState.calls + ' calls  ·  ' + quality + '  ·  v63' + (placedItems.length ? '·' + placedItems.length : '');
   hudEl.className = hudState.fps < 30 ? 'warn' : '';
 }
 const STARTED_AT = performance.now();
