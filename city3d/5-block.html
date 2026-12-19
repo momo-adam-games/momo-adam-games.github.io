@@ -71,7 +71,7 @@
 <div id="app"></div>
 <div id="hud">starting…</div>
 <div id="loading"><div id="loadstate"></div><div>building city block…</div><div class="bar"><i></i></div></div>
-<div id="ver">v51</div>
+<div id="ver">v53</div>
 <div id="err"></div>
 <script type="importmap">
 { "imports": {
@@ -1620,7 +1620,7 @@ canvasEl.addEventListener('pointerdown', (e) => {
   window.__pd = (window.__pd || 0) + 1;
   window.__pdWhy = (buildToolActive() ? 'active' : ('tool=' + tool)) + ':' + Math.round(e.clientX) + ',' + Math.round(e.clientY);
   if (!buildToolActive()) return;
-  e.stopPropagation(); e.preventDefault();
+  e.preventDefault();
   if (!groundAt(e.clientX, e.clientY, hitPoint)) return;
   window.__pdWhy = 'ground';
   drawState.on = true;
@@ -1631,7 +1631,6 @@ canvasEl.addEventListener('pointerdown', (e) => {
 }, true);
 canvasEl.addEventListener('pointermove', (e) => {
   if (!drawState.on) return;
-  e.stopPropagation();
   if (!groundAt(e.clientX, e.clientY, hitPoint)) return;
   let x1 = Math.round(hitPoint.x), z1 = Math.round(hitPoint.z);
   const dx = x1 - drawState.x0, dz = z1 - drawState.z0;
@@ -1643,7 +1642,6 @@ canvasEl.addEventListener('pointermove', (e) => {
 }, true);
 canvasEl.addEventListener('pointerup', (e) => {
   if (!drawState.on) return;
-  e.stopPropagation();
   drawState.on = false;
   sizeHud.style.display = 'none';
   const w = drawState.w, d = drawState.d;
@@ -1675,6 +1673,9 @@ canvasEl.addEventListener('pointermove', (e) => {
   else if (!near) { ghostMat.color.setHex(0xffd166); ghostEdge.color.setHex(0xffe08a); }
 }, true);
 canvasEl.addEventListener('pointerleave', () => { ghost.visible = false; });
+canvasEl.addEventListener('pointercancel', () => {
+  if (drawState.on) { drawState.on = false; sizeHud.style.display = 'none'; clearRect(); }
+});
 
 
 // ---------------------------------------------------------------- road grid
@@ -3654,7 +3655,6 @@ canvas2.addEventListener('pointermove', (e) => {
   if (tool !== 'road' || rdPtrs.size === 0) return;
   rdMoved = Math.max(rdMoved, Math.hypot(e.clientX - rdDownX, e.clientY - rdDownY));
   if (!rdStart) return;
-  e.stopPropagation();
   if (!groundAt(e.clientX, e.clientY, hitPoint)) return;
   rdCur = snapPoint(hitPoint.x, hitPoint.z, rdStart);
   updateRoadPreview(e.clientX, e.clientY);
@@ -3662,7 +3662,6 @@ canvas2.addEventListener('pointermove', (e) => {
 canvas2.addEventListener('pointerup', (e) => {
   rdPtrs.delete(e.pointerId);
   if (tool !== 'road' || rdPtrs.size > 0) return;
-  e.stopPropagation();
   if (rdMoved > 14) return;                    // dragging only moves the preview
   if (!groundAt(e.clientX, e.clientY, hitPoint)) return;
   // double tap on empty ground = leave the tool
@@ -3828,6 +3827,7 @@ function loadModel(name, url) {
   fetch(ASSET_DIR + 'manifest.json?v=' + encodeURIComponent(VER), { cache: 'no-store' })
     .then((r) => r.json())
     .then((m) => {
+      window.__manifest = m;
       const items = (m && m.items) || [];
       if (!items.length) throw new Error('empty manifest');
       for (const it of items) loadModel(it.name, ASSET_DIR + it.file + '?v=' + encodeURIComponent(VER));
@@ -3988,8 +3988,13 @@ setInterval(() => {
     // one finger belongs to the tool while it is open; two fingers still zoom and pan
     controls.touches.ONE = tool ? undefined : THREE.TOUCH.PAN;
     const R = (typeof WORLD_R !== 'undefined' ? WORLD_R : 420);
-    controls.target.x = Math.max(-R, Math.min(R, controls.target.x));
-    controls.target.z = Math.max(-R, Math.min(R, controls.target.z));
+    const soft = (v) => {
+      if (v > R) return R + (v - R) * 0.15;     // ease into the edge instead of hitting a wall
+      if (v < -R) return -R + (v + R) * 0.15;
+      return v;
+    };
+    controls.target.x = soft(controls.target.x);
+    controls.target.z = soft(controls.target.z);
   } catch (e) {}
 }, 250);
 // ---- minimap: where you are on the whole map, tap to jump
@@ -4307,10 +4312,15 @@ function rebuildZoneCity() {
     if (!list || !list.length) continue;
     const geo = mergeGeometries(list, false);
     if (!geo) continue;
-    const bar = k.lastIndexOf('|');
-    const matKey = k.slice(0, bar);
-    const hex = k.slice(bar + 1);
-    const mesh = new THREE.Mesh(geo, zMaterial(matKey, hex));
+    let mesh;
+    if (k.startsWith('imp:')) {
+      mesh = new THREE.Mesh(geo, ZIMPORT.get(k));
+    } else {
+      const bar = k.lastIndexOf('|');
+      const matKey = k.slice(0, bar);
+      const hex = k.slice(bar + 1);
+      mesh = new THREE.Mesh(geo, zMaterial(matKey, hex));
+    }
     mesh.castShadow = true;
     mesh.receiveShadow = true;
     zcityGroup.add(mesh);
@@ -4321,7 +4331,76 @@ function queueRebuild() {
   if (zRebuildTimer) return;
   zRebuildTimer = setTimeout(rebuildZoneCity, 60);
 }
+const ZTPL = { res: [], shop: [], office: [], industry: [] };
+const ZIMPORT = new Map();
+function tplPool(zoneType) {
+  const want = ZCAT[zoneType] || 'res';
+  const out = [];
+  const man = window.__manifest;
+  const tpls = (window.__models && window.__models.tpl) || MODEL_TPL || {};
+  if (man && man.items) {
+    for (const it of man.items) {
+      if (it.type !== want) continue;
+      if (!tpls[it.name]) continue;
+      out.push(it.name);
+    }
+  }
+  return out;
+}
+function addImportedGeo(name, w, d, x, z, rot, tint) {
+  const tpls = (window.__models && window.__models.tpl) || MODEL_TPL || {};
+  const src = tpls[name];
+  if (!src) return false;
+  const holder = new THREE.Object3D();
+  const clone = src.clone(true);
+  const bb = new THREE.Box3().setFromObject(clone);
+  const size = new THREE.Vector3(); bb.getSize(size);
+  const k = Math.min(w / Math.max(0.001, size.x), d / Math.max(0.001, size.z));
+  clone.scale.setScalar(k);
+  const bb2 = new THREE.Box3().setFromObject(clone);
+  const c = new THREE.Vector3(); bb2.getCenter(c);
+  clone.position.set(-c.x, -bb2.min.y, -c.z);
+  const gy = (typeof terrainHeight === 'function' ? terrainHeight(x, z) : 0);
+  holder.position.set(x, gy, z);
+  holder.rotation.y = rot;
+  holder.add(clone);
+  holder.updateMatrixWorld(true);
+  let n = 0;
+  holder.traverse((o) => {
+    if (!o.isMesh || !o.geometry) return;
+    const geo = o.geometry.clone().applyMatrix4(o.matrixWorld);
+    const key = 'imp:' + o.material.uuid + '|' + tint;
+    if (!ZIMPORT.has(key)) {
+      const m = o.material.clone();
+      m.color = new THREE.Color(tint);
+      m.side = o.material.side;
+      ZIMPORT.set(key, m);
+    }
+    (ZBUCKETS[key] = ZBUCKETS[key] || []).push(geo);
+    n++;
+  });
+  return n > 0;
+}
 function addZoneBuilding(spec, x, z, rot, tint, type, floors) {
+  const pool = tplPool(type);
+  if (pool.length) {
+    const name = pool[Math.abs(Math.floor((x * 7.3 + z * 3.1 + floors * 1.7))) % pool.length];
+    if (addImportedGeo(name, spec.w, spec.d, x, z, rot, tint)) {
+      const ex0 = Math.abs(Math.cos(rot)) > 0.5 ? spec.w : spec.d;
+      const ez0 = Math.abs(Math.cos(rot)) > 0.5 ? spec.d : spec.w;
+      const entry0 = arguments[7] || null;
+      if (!entry0) ZBUILT.push({ x, z, ex: ex0, ez: ez0, type, floors, rot, tint, tpl: name });
+      ZSTATS.buildings++;
+      ZSTATS.imported++;
+      const proxy0 = new THREE.Object3D();
+      proxy0.position.set(x, (typeof terrainHeight === 'function' ? terrainHeight(x, z) : 0), z);
+      proxy0.userData = { key: 'tree', x, z, kind: 'zone', zoneType: type,
+        bw: spec.w, bd: spec.d, floors, cat: ZCAT[type] || 'res' };
+      placedItems.push(proxy0);
+      (entry0 || ZBUILT[ZBUILT.length - 1]).proxy = proxy0;
+      return true;
+    }
+  }
   const made = makeBuilding(spec);
   const g = made.g;
   const gy = (typeof terrainHeight === 'function' ? terrainHeight(x, z) : 0);
@@ -4361,7 +4440,7 @@ function addZoneBuilding(spec, x, z, rot, tint, type, floors) {
   (entry || ZBUILT[ZBUILT.length - 1]).proxy = proxy;
   return true;
 }
-const ZSTATS = { buildings: 0, tris: 0 };
+const ZSTATS = { buildings: 0, tris: 0, imported: 0 };
 // synthetic items so the existing population model counts zoned growth
 ALL_ITEMS.zres = { id: 'zres', name: 'سكن', cat: 'res', pop: 26, jobs: 4, cost: 0, unlock: 0 };
 ALL_ITEMS.zshop = { id: 'zshop', name: 'محلات', cat: 'shop', pop: 0, jobs: 42, cost: 0, unlock: 0 };
@@ -4701,7 +4780,9 @@ window.__zones = {
       }
       if (q.get('zpanel') === '0') setZoneMode(false);
       document.title = 'ZONES painted=' + painted + ' cells=' + ZONES.size + ' built=' + ZSTATS.buildings
-        + ' pop=' + (typeof POP !== 'undefined' ? POP.residents : '?') + ' ver=' + document.querySelector('#ver').textContent;
+        + ' pop=' + (typeof POP !== 'undefined' ? POP.residents : '?') + ' imported=' + ZSTATS.imported
+        + ' models=' + ((window.__models && Object.keys(window.__models.tpl).length) || 0)
+        + ' ver=' + document.querySelector('#ver').textContent;
     } catch (err) {
       document.title = 'ZONES ERROR ' + err.message;
     }
@@ -5032,6 +5113,60 @@ function updateSites(now) {
   }, 2600);
 })();
 
+// ---------------------------------------------------------------- test harness (?camtest=1)
+(function () {
+  const q = new URLSearchParams(location.search);
+  if (!q.get('camtest')) return;
+  setTimeout(() => {
+    const out = [];
+    try {
+      const cv = renderer.domElement;
+      const ev = (t, x, y, id, type) => new PointerEvent(t, { clientX: x, clientY: y, bubbles: true, cancelable: true, pointerId: id, isPrimary: id === 1, pointerType: type || 'touch', button: 0, buttons: t === 'pointerup' ? 0 : 1 });
+      const W = window.innerWidth, H = window.innerHeight;
+      const dist = () => camera.position.distanceTo(controls.target);
+      // A: one finger, no tool
+      let p0 = camera.position.clone();
+      cv.dispatchEvent(ev('pointerdown', W * 0.5, H * 0.5, 1));
+      for (let i = 1; i <= 6; i++) cv.dispatchEvent(ev('pointermove', W * 0.5 + i * 8, H * 0.5, 1));
+      cv.dispatchEvent(ev('pointerup', W * 0.5 + 48, H * 0.5, 1));
+      const a = camera.position.distanceTo(p0);
+      out.push('oneFinger=' + a.toFixed(1));
+      // B: pinch, no tool
+      const d0 = dist();
+      cv.dispatchEvent(ev('pointerdown', W * 0.45, H * 0.5, 2));
+      cv.dispatchEvent(ev('pointerdown', W * 0.55, H * 0.5, 3));
+      for (let i = 1; i <= 6; i++) {
+        cv.dispatchEvent(ev('pointermove', W * 0.45 + i * 6, H * 0.5, 2));
+        cv.dispatchEvent(ev('pointermove', W * 0.55 - i * 6, H * 0.5, 3));
+      }
+      cv.dispatchEvent(ev('pointerup', W * 0.45 + 36, H * 0.5, 2));
+      cv.dispatchEvent(ev('pointerup', W * 0.55 - 36, H * 0.5, 3));
+      out.push('pinch=' + (d0 - dist()).toFixed(1));
+      // C: road tool open, one finger draws and the camera stays
+      if (typeof enterBuild === 'function') enterBuild('road');
+      const p1 = camera.position.clone();
+      cv.dispatchEvent(ev('pointerdown', W * 0.4, H * 0.6, 4));
+      for (let i = 1; i <= 5; i++) cv.dispatchEvent(ev('pointermove', W * 0.4 + i * 6, H * 0.6, 4));
+      cv.dispatchEvent(ev('pointerup', W * 0.4 + 30, H * 0.6, 4));
+      out.push('toolOneFingerMove=' + camera.position.distanceTo(p1).toFixed(1));
+      // D: road tool open, pinch zooms
+      const d1 = dist();
+      cv.dispatchEvent(ev('pointerdown', W * 0.45, H * 0.55, 5));
+      cv.dispatchEvent(ev('pointerdown', W * 0.55, H * 0.55, 6));
+      for (let i = 1; i <= 6; i++) {
+        cv.dispatchEvent(ev('pointermove', W * 0.45 + i * 6, H * 0.55, 5));
+        cv.dispatchEvent(ev('pointermove', W * 0.55 - i * 6, H * 0.55, 6));
+      }
+      cv.dispatchEvent(ev('pointerup', W * 0.45 + 36, H * 0.55, 5));
+      cv.dispatchEvent(ev('pointerup', W * 0.55 - 36, H * 0.55, 6));
+      out.push('toolPinch=' + (d1 - dist()).toFixed(1));
+      out.push('touchesONE=' + String(controls.touches.ONE));
+      if (window.__exitBuild) window.__exitBuild();
+      document.title = 'CAM ' + out.join(' | ');
+    } catch (e) { document.title = 'CAM ERROR ' + e.message + ' :: ' + out.join(' | '); }
+  }, 3000);
+})();
+
 // ---------------------------------------------------------------- controls
 const qLock = new URLSearchParams(location.search).get('q');
 const controls = new OrbitControls(camera, renderer.domElement);
@@ -5079,7 +5214,7 @@ function updateHud(now) {
   hudState.tris = info.triangles;
   hudState.calls = info.calls;
   hudEl.textContent = 'FPS ' + String(hudState.fps).padStart(3, ' ') + '  ·  ' + hudState.ms.toFixed(1) + ' ms\n'
-    + (hudState.tris / 1000).toFixed(0) + 'k tris  ·  ' + hudState.calls + ' calls  ·  ' + quality + '  ·  v51' + (placedItems.length ? '·' + placedItems.length : '');
+    + (hudState.tris / 1000).toFixed(0) + 'k tris  ·  ' + hudState.calls + ' calls  ·  ' + quality + '  ·  v53' + (placedItems.length ? '·' + placedItems.length : '');
   hudEl.className = hudState.fps < 30 ? 'warn' : '';
 }
 function adaptQuality() {
