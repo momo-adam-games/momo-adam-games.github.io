@@ -8,9 +8,9 @@
 <style>
   :root { color-scheme: dark; }
   * { box-sizing: border-box; }
-  html,body { margin:0; padding:0; height:100%; overflow:hidden; background:#0b0f14;
+  html,body { margin:0; padding:0; height:100vh; height:100dvh; overflow:hidden; background:#c9b48c;
     font-family: ui-sans-serif, -apple-system, "Segoe UI", Roboto, Arial, sans-serif; }
-  #app { position:fixed; inset:0; touch-action:none; }
+  #app { position:fixed; inset:0; height:100vh; height:100dvh; touch-action:none; }
   canvas { display:block; width:100%; height:100%; }
   #hud { position:fixed; top:calc(10px + env(safe-area-inset-top)); left:10px; z-index:5;
     padding:7px 10px; border-radius:10px; font-size:11px; line-height:1.45; letter-spacing:.2px;
@@ -87,7 +87,8 @@ const app = document.getElementById('app');
 const hudEl = document.getElementById('hud');
 const isMobile = /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent) || Math.min(screen.width, screen.height) < 620;
 const renderer = new THREE.WebGLRenderer({ antialias: !isMobile, powerPreference: 'high-performance', stencil: false });
-renderer.setSize(window.innerWidth, window.innerHeight);
+const vpSize = () => ({ w: window.innerWidth, h: (window.visualViewport && window.visualViewport.height) || window.innerHeight });
+renderer.setSize(vpSize().w, vpSize().h, false);
 renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, isMobile ? 1.75 : 2));
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -99,7 +100,7 @@ app.appendChild(renderer.domElement);
 const MAXANISO = renderer.capabilities.getMaxAnisotropy();
 
 const scene = new THREE.Scene();
-const camera = new THREE.PerspectiveCamera(42, window.innerWidth / window.innerHeight, 0.5, 9000);
+const camera = new THREE.PerspectiveCamera(42, window.innerWidth / ((window.visualViewport && window.visualViewport.height) || window.innerHeight), 0.5, 9000);
 camera.position.set(95, 62, 125);
 const camParam = new URLSearchParams(location.search).get('cam');
 if (camParam === 'street') camera.position.set(62, 9, 0);
@@ -166,6 +167,7 @@ const hemi = new THREE.HemisphereLight(0xa8c4de, 0x4a463e, 0.45);
 scene.add(hemi);
 
 scene.fog = new THREE.FogExp2(0xdcc8a4, 0.0011);
+scene.background = new THREE.Color(0xdcc8a4); // never show a black canvas edge
 
 // ---------------------------------------------------------------- textures
 const loader = new THREE.TextureLoader();
@@ -1499,7 +1501,7 @@ document.body.appendChild(popCard);
 const popStyle = document.createElement('style');
 popStyle.textContent = `
 #popcard { position:fixed; z-index:7; left:50%; transform:translateX(-50%);
-  bottom:calc(158px + env(safe-area-inset-bottom)); display:flex; align-items:center; gap:8px;
+  bottom:calc(124px + max(10px, env(safe-area-inset-bottom))); display:flex; align-items:center; gap:8px;
   font:inherit; font-size:13px; font-weight:600; color:#eaf6ff; padding:8px 15px; border-radius:13px;
   background:linear-gradient(180deg, rgba(18,30,44,.94), rgba(10,18,28,.94));
   border:1px solid rgba(120,190,255,.3); box-shadow:0 6px 20px rgba(0,0,0,.45); cursor:pointer; }
@@ -2158,13 +2160,14 @@ catBar.id = 'catbar';
 document.body.appendChild(catBar);
 const catStyle = document.createElement('style');
 catStyle.textContent = `
-#catbar { position:fixed; z-index:7; left:0; right:0; bottom:calc(6px + env(safe-area-inset-bottom));
-  display:flex; gap:4px; padding:0 6px; overflow-x:auto; scrollbar-width:none; }
+#catbar { position:fixed; z-index:7; left:0; right:0; bottom:0;
+  display:flex; gap:3px; padding:6px 5px max(10px, env(safe-area-inset-bottom)); overflow-x:auto; scrollbar-width:none;
+  background:linear-gradient(180deg, rgba(8,14,22,0), rgba(8,14,22,.82) 40%); }
 #catbar::-webkit-scrollbar { display:none; }
 #catbar button { flex:0 0 auto; font:inherit; font-size:10.5px; color:#c6d6e6; background:linear-gradient(180deg, rgba(22,34,48,.95), rgba(12,20,30,.95));
-  border:1px solid rgba(120,170,220,.25); border-radius:11px; padding:7px 7px; min-height:44px; min-width:44px; }
+  border:1px solid rgba(120,170,220,.25); border-radius:11px; padding:7px 6px; min-height:44px; min-width:41px; }
 #catbar button.on { color:#fff; background:linear-gradient(180deg,#2f7fd8,#1e5fa8); border-color:#5aa8ff; }
-#items { position:fixed; z-index:7; left:0; right:0; bottom:calc(58px + env(safe-area-inset-bottom));
+#items { position:fixed; z-index:7; left:0; right:0; bottom:calc(64px + max(10px, env(safe-area-inset-bottom)));
   display:flex; gap:6px; padding:0 8px; overflow-x:auto; scrollbar-width:none; }
 #items::-webkit-scrollbar { display:none; }
 #items button { flex:0 0 auto; min-width:96px; text-align:right; font:inherit; color:#dbe9f6;
@@ -2286,13 +2289,17 @@ function adaptQuality() {
 
 // ---------------------------------------------------------------- resize + loop
 function onResize() {
-  const w = window.innerWidth, h = window.innerHeight;
+  const w = window.innerWidth;
+  const h = (window.visualViewport && window.visualViewport.height) || window.innerHeight;
   camera.aspect = w / h;
   camera.updateProjectionMatrix();
   renderer.setSize(w, h);
   composer.setSize(w, h);
 }
 window.addEventListener('resize', onResize);
+if (window.visualViewport) window.visualViewport.addEventListener('resize', onResize);
+setTimeout(onResize, 350);
+setTimeout(onResize, 1200);
 window.addEventListener('orientationchange', () => setTimeout(onResize, 250));
 
 renderer.info.autoReset = false;
