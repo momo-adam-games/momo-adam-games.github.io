@@ -99,7 +99,7 @@
 </script>
 <div id="hud">starting…</div>
 <div id="loading"><div id="loadstate"></div><div>building city block…</div><div class="bar"><i></i></div></div>
-<div id="ver">v79</div>
+<div id="ver">v80</div>
 <div id="err"></div>
 <script type="importmap">
 { "imports": {
@@ -305,11 +305,11 @@ const M = {
     color: 0x2f7f96, metalness: 0.35, roughness: 0.06, envMapIntensity: 1.7,
   }),
   sand: new THREE.MeshStandardMaterial({
-    map: tex('sand_diff', { srgb: true, repeat: 14 }),
-    normalMap: tex('sand_nor', { repeat: 14 }),
-    roughnessMap: tex('sand_rough', { repeat: 14 }),
+    map: tex('sand_diff', { srgb: true, repeat: 9 }),
+    normalMap: tex('sand_nor', { repeat: 9 }),
+    roughnessMap: tex('sand_rough', { repeat: 9 }),
     roughness: 1.0, metalness: 0.0, color: 0xf3e6d4,
-    normalScale: new THREE.Vector2(0.5, 0.5),
+    normalScale: new THREE.Vector2(0.22, 0.22),
   }),
   ground: new THREE.MeshStandardMaterial({
     map: tex('asphalt_diff', { srgb: true, repeat: 1 }),
@@ -467,14 +467,19 @@ function terrainHeight(x, z) {
   if (s === 0) return 0;
   // real dune field from the imported heightmap
   const u = x / HM_SIZE + 0.5, v = z / HM_SIZE + 0.5;
-  let h = (hmSample(u, v) - 0.28) / 0.66;
+  // smooth the 9 m facets of the 192-cell heightmap with a small cross average
+  const o = 1 / HM_N;
+  let raw = hmSample(u, v) * 2;
+  raw += hmSample(u + o, v) + hmSample(u - o, v) + hmSample(u, v + o) + hmSample(u, v - o);
+  raw /= 6;
+  let h = (raw - 0.28) / 0.66;
   h = h < 0 ? 0 : h > 1 ? 1 : h;
   h = h * h * (3 - 2 * h);
-  let y = h * 34;
-  // wind ripples + grain detail on top of the imported shape
-  y += (fbm(x * 0.05, z * 0.05, 2) - 0.5) * 1.6;
-  y += Math.sin(x * 0.09 + z * 0.035 + fbm(x * 0.01, z * 0.01, 2) * 6) * 0.5;
-  return y * s;
+  h = h * h * (3 - 2 * h);   // twice: long, continuous slopes instead of lumps
+  let y = h * 26;
+  // one very low-frequency swell instead of the high-frequency ripples that read as cloth
+  y += (fbm(x * 0.004, z * 0.004, 2) - 0.5) * 3.0;
+  return y * s * s;          // softer blend out of the flat core
 }
 const SAND_LOW = new THREE.Color(0xb08a58);
 const SAND_MID = new THREE.Color(0xd3b483);
@@ -491,7 +496,7 @@ function terrainColor(x, z, h, out) {
   out.lerp(new THREE.Color(0xffffff), 0.18);
   // wind streaks across the dunes
   const streak = Math.sin((x * 0.05 + z * 0.02) + fbm(x * 0.004, z * 0.004, 2) * 7) * 0.5 + 0.5;
-  out.multiplyScalar(0.96 + streak * 0.06);
+  out.multiplyScalar(0.98 + streak * 0.03);
   // five regions blended by distance fields: oasis, dry scrub, rocky upland, green fields, badlands
   const oasis = Math.max(0, 1 - Math.hypot((x - 520) / 250, (z - 360) / 210));
   const scrub = Math.max(0, 1 - Math.hypot((x + 500) / 310, (z - 420) / 260));
@@ -6285,7 +6290,7 @@ function updateHud(now) {
   hudState.tris = info.triangles;
   hudState.calls = info.calls;
   hudEl.textContent = 'FPS ' + String(hudState.fps).padStart(3, ' ') + '  ·  ' + hudState.ms.toFixed(1) + ' ms\n'
-    + (hudState.tris / 1000).toFixed(0) + 'k tris  ·  ' + hudState.calls + ' calls  ·  ' + quality + '  ·  v79' + (placedItems.length ? '·' + placedItems.length : '');
+    + (hudState.tris / 1000).toFixed(0) + 'k tris  ·  ' + hudState.calls + ' calls  ·  ' + quality + '  ·  v80' + (placedItems.length ? '·' + placedItems.length : '');
   hudEl.className = hudState.fps < 30 ? 'warn' : '';
 }
 const STARTED_AT = performance.now();
