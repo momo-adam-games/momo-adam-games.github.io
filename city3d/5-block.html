@@ -71,7 +71,7 @@
 <div id="app"></div>
 <div id="hud">starting…</div>
 <div id="loading"><div id="loadstate"></div><div>building city block…</div><div class="bar"><i></i></div></div>
-<div id="ver">v48</div>
+<div id="ver">v49</div>
 <div id="err"></div>
 <script type="importmap">
 { "imports": {
@@ -4177,9 +4177,15 @@ function paintZone(x, z) {
 }
 
 // ---- growth: demand drifts up, a zoned plot next to a road grows a building
-function zoneTint(seed) {
-  const TINTS = [0xf3e7d2, 0xdccbb0, 0xd0d7dd, 0xe6d3bd, 0xc7a98c, 0xb9c3ca, 0xd8b9a2, 0xaab3bb, 0xe9dcc4, 0xc9cfc6];
-  return TINTS[Math.abs(Math.floor(seed * 977)) % TINTS.length];
+const ZPAL = {
+  R: [0xf4eee2, 0xeadfc9, 0xdcc7a8, 0xc9906b, 0xbfb5a4, 0xe6d7c4, 0xcfd3ce, 0xd7c1a0],
+  C: [0xa9bfd2, 0xc3d0da, 0xe4eaf0, 0x93a8bc, 0xcfd8e0],
+  I: [0xb3afa7, 0x9c998f, 0xc0a173, 0x918d86, 0xab9e88],
+  O: [0x93a0ac, 0x71808f, 0xaeb9c4, 0x808b98, 0x9fa9b4],
+};
+function zoneTint(type, seed) {
+  const pal = ZPAL[type] || ZPAL.R;
+  return pal[Math.abs(Math.floor(seed * 977)) % pal.length];
 }
 function rnd(seed) { const s = Math.sin(seed * 12.9898) * 43758.5453; return s - Math.floor(s); }
 function pickSpec(type, w, d, seed) {
@@ -4201,12 +4207,20 @@ function pickSpec(type, w, d, seed) {
     balconies: r3 > 0.35, roof: roofs[Math.floor(r4 * roofs.length)],
   };
 }
-const ZBUCKETS = {};
-const ZMAT = {};
-for (const k of Object.keys(M)) {
-  const m = M[k].clone();
-  m.vertexColors = true;
-  ZMAT[k] = m;
+const ZBUCKETS = {};          // "materialKey|hex" -> [geometry]
+const ZMATS = new Map();
+function zMaterial(matKey, hex) {
+  const key = matKey + '|' + hex;
+  let m = ZMATS.get(key);
+  if (!m && hex === 'base') { m = M[matKey] || M.concrete; ZMATS.set(key, m); }
+  if (!m) {
+    const base = M[matKey] || M.concrete;
+    m = base.clone();
+    m.color = new THREE.Color(hex);
+    m.vertexColors = false;
+    ZMATS.set(key, m);
+  }
+  return m;
 }
 const zcityGroup = new THREE.Group();
 zcityGroup.name = 'zoneCity';
@@ -4224,7 +4238,10 @@ function rebuildZoneCity() {
     if (!list || !list.length) continue;
     const geo = mergeGeometries(list, false);
     if (!geo) continue;
-    const mesh = new THREE.Mesh(geo, ZMAT[k] || M[k]);
+    const bar = k.lastIndexOf('|');
+    const matKey = k.slice(0, bar);
+    const hex = k.slice(bar + 1);
+    const mesh = new THREE.Mesh(geo, zMaterial(matKey, hex));
     mesh.castShadow = true;
     mesh.receiveShadow = true;
     zcityGroup.add(mesh);
@@ -4241,7 +4258,6 @@ function addZoneBuilding(spec, x, z, rot, tint, type, floors) {
   const gy = (typeof terrainHeight === 'function' ? terrainHeight(x, z) : 0);
   const m4 = new THREE.Matrix4().makeRotationY(rot);
   m4.setPosition(x, gy, z);
-  const col = new THREE.Color(tint);
   let tris = 0;
   for (const k of Object.keys(g)) {
     const arr = g[k];
@@ -4250,15 +4266,14 @@ function addZoneBuilding(spec, x, z, rot, tint, type, floors) {
     const geo = mergeGeometries(parts, false);
     if (!geo) continue;
     geo.applyMatrix4(m4);
-    const n = geo.attributes.position.count;
-    const cbuf = new Float32Array(n * 3);
-    for (let i = 0; i < n; i++) { cbuf[i * 3] = col.r; cbuf[i * 3 + 1] = col.g; cbuf[i * 3 + 2] = col.b; }
-    geo.setAttribute('color', new THREE.BufferAttribute(cbuf, 3));
     if (!geo.attributes.uv) {
-      geo.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(n * 2), 2));
+      const n0 = geo.attributes.position.count;
+      geo.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(n0 * 2), 2));
     }
-    tris += n / 3;
-    (ZBUCKETS[k] = ZBUCKETS[k] || []).push(geo);
+    tris += geo.attributes.position.count / 3;
+    const bk = (k === 'facade' || k === 'concrete') ? tint : 'base';
+    const bkey = k + '|' + bk;
+    (ZBUCKETS[bkey] = ZBUCKETS[bkey] || []).push(geo);
   }
   const ex = Math.abs(Math.cos(rot)) > 0.5 ? spec.w : spec.d;
   const ez = Math.abs(Math.cos(rot)) > 0.5 ? spec.d : spec.w;
@@ -4334,7 +4349,7 @@ function attemptGrowth() {
       const bw = Math.max(4.2, wc * ZCELL - 1.6);
       const bd = Math.max(4.2, dCells * ZCELL - 1.6);
       const spec = pickSpec(type, bw, bd, (i * 31 + k * 17 + ZSTATS.buildings * 7.13));
-      const tint = zoneTint(i * 3.7 + k * 1.3 + ZSTATS.buildings * 0.61);
+      const tint = zoneTint(type, i * 3.7 + k * 1.3 + ZSTATS.buildings * 0.61);
       addZoneBuilding(spec, cx, cz, rot, tint, type, spec.floors);
       // the plot belongs to the building now: clear the cells it covers
       for (let a = 0; a < wc; a++) {
@@ -4523,13 +4538,16 @@ window.__zones = {
     try {
       setZoneMode(true);
       let painted = 0;
-      for (let i = -4; i <= 4; i++) {
-        for (let k = -5; k <= -1; k++) {
-          if (paintZone(i * ZCELL, k * ZCELL)) painted++;
+      for (const t of ZORDER) {
+        zoneType = t;
+        for (let n = 0; n < 90; n++) {
+          const x = (Math.random() * 2 - 1) * 70, z = (Math.random() * 2 - 1) * 70;
+          if (typeof roadDist === 'function' && roadDist(x, z) < 16 && paintZone(x, z)) painted++;
         }
+        zoneDemand[t] = 1;
+        for (let n = 0; n < 7; n++) attemptGrowth();
       }
-      let built = 0;
-      for (let n = 0; n < 24; n++) { if (attemptGrowth()) built++; }
+      const built = ZSTATS.buildings;
       if (typeof camera !== 'undefined' && typeof controls !== 'undefined') {
         camera.position.set(0, 46, 62);
         controls.target.set(0, 0, -18);
@@ -4591,7 +4609,7 @@ function updateHud(now) {
   hudState.tris = info.triangles;
   hudState.calls = info.calls;
   hudEl.textContent = 'FPS ' + String(hudState.fps).padStart(3, ' ') + '  ·  ' + hudState.ms.toFixed(1) + ' ms\n'
-    + (hudState.tris / 1000).toFixed(0) + 'k tris  ·  ' + hudState.calls + ' calls  ·  ' + quality + '  ·  v48' + (placedItems.length ? '·' + placedItems.length : '');
+    + (hudState.tris / 1000).toFixed(0) + 'k tris  ·  ' + hudState.calls + ' calls  ·  ' + quality + '  ·  v49' + (placedItems.length ? '·' + placedItems.length : '');
   hudEl.className = hudState.fps < 30 ? 'warn' : '';
 }
 function adaptQuality() {
