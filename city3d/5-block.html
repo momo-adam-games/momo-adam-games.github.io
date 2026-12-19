@@ -15,14 +15,13 @@
   #hud { position:fixed; top:calc(10px + env(safe-area-inset-top)); left:10px; z-index:5;
     padding:7px 10px; border-radius:10px; font-size:11px; line-height:1.45; letter-spacing:.2px;
     color:#dbe7f3; background:rgba(8,14,22,.55); border:1px solid rgba(140,180,220,.22);
-    backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
     font-variant-numeric: tabular-nums; white-space:pre; pointer-events:none; }
   #hud b { color:#7fe0a8; font-weight:600; }
   #hud.warn b { color:#ffb46b; }
   #hint { position:fixed; left:50%; transform:translateX(-50%); bottom:calc(14px + env(safe-area-inset-bottom));
     z-index:5; font-size:11.5px; color:#cfe0f0; background:rgba(8,14,22,.5);
     border:1px solid rgba(140,180,220,.18); padding:6px 12px; border-radius:999px;
-    backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); pointer-events:none;
+    pointer-events:none;
     transition: opacity .8s ease; }
   #loading { position:fixed; inset:0; z-index:9; display:flex; align-items:center; justify-content:center;
     flex-direction:column; gap:12px; background:#0b0f14; color:#9fb6cc; font-size:13px;
@@ -79,9 +78,28 @@
   <div style="font:400 13px system-ui;opacity:.7">الشاشة مصممة للوضع الأفقي</div>
 </div>
 <div id="app"></div>
+<script>
+(function () {
+  // plain script: if the module never starts (CDN down, no importmap, no WebGL) say so instead of sitting on "starting…"
+  setTimeout(function () {
+    if (window.__appStarted) return;
+    var d = document.getElementById('bootfail');
+    if (d) return;
+    d = document.createElement('div');
+    d.id = 'bootfail';
+    d.style.cssText = 'position:fixed;inset:0;z-index:9999;display:flex;flex-direction:column;gap:10px;align-items:center;'
+      + 'justify-content:center;background:#0b1116;color:#eaf2f6;font:700 15px system-ui;text-align:center;padding:24px;direction:rtl';
+    d.innerHTML = '<div>المشهد مفتحش</div><div style="font:400 13px/1.6 system-ui;opacity:.75;max-width:420px">'
+      + 'غالبًا المتصفح مش بيدعم WebGL أو حصل قطع أثناء تحميل المكتبات. جرّب تحديث الصفحة أو متصفح أحدث.</div>'
+      + '<button onclick="location.reload()" style="margin-top:8px;padding:12px 20px;border-radius:12px;border:0;'
+      + 'background:#2f7ff0;color:#fff;font:800 14px system-ui">تحديث</button>';
+    document.body.appendChild(d);
+  }, 8000);
+})();
+</script>
 <div id="hud">starting…</div>
 <div id="loading"><div id="loadstate"></div><div>building city block…</div><div class="bar"><i></i></div></div>
-<div id="ver">v58</div>
+<div id="ver">v59</div>
 <div id="err"></div>
 <script type="importmap">
 { "imports": {
@@ -137,7 +155,7 @@ const isMobile = /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent) ||
 const renderer = new THREE.WebGLRenderer({ antialias: !isMobile, powerPreference: 'high-performance', stencil: false });
 const vpSize = () => ({ w: window.innerWidth, h: (window.visualViewport && window.visualViewport.height) || window.innerHeight });
 renderer.setSize(vpSize().w, vpSize().h, false);
-renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, isMobile ? 1.75 : 2));
+renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, isMobile ? 1.4 : 2));
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.06;
@@ -2271,6 +2289,9 @@ function updateDynamic(dt) {
       scene.remove(a.frame);
       a.frame.geometry.dispose();
       buildingAnims.splice(i, 1);
+      // the shadow was drawn while the block was still flat, and the camera box cached its height then
+      if (a.obj.userData) delete a.obj.userData.bb;
+      renderer.shadowMap.needsUpdate = true;
       if (typeof recomputePop === 'function') recomputePop();
     }
   }
@@ -4744,7 +4765,7 @@ zPanel.id = 'zonePanel';
 zPanel.style.cssText = 'position:fixed;z-index:12;left:calc(10px + env(safe-area-inset-left));right:calc(10px + env(safe-area-inset-right));'
   + 'bottom:calc(92px + env(safe-area-inset-bottom));display:none;flex-direction:column;gap:9px;padding:12px 12px 12px;'
   + 'border-radius:16px;background:rgba(10,18,28,.94);border:1px solid rgba(120,190,255,.28);'
-  + 'box-shadow:0 10px 30px rgba(0,0,0,.5);backdrop-filter:blur(10px);color:#e6f1fa;font-family:system-ui;';
+  + 'box-shadow:0 10px 30px rgba(0,0,0,.5);color:#e6f1fa;font-family:system-ui;';
 zPanel.innerHTML = '<div style="display:flex;align-items:center;gap:8px">'
   + '<b style="font:800 14px/1 system-ui;flex:1">المناطق — ارسم جنب الطريق</b>'
   + '<button id="zClose" style="padding:9px 14px;border-radius:11px;border:0;background:linear-gradient(180deg,#e8503d,#b93225);color:#fff;font:800 13px/1 system-ui">✕ إلغاء</button>'
@@ -5316,7 +5337,7 @@ if (new URLSearchParams(location.search).get('at')) {
 // ---------------------------------------------------------------- post
 const composer = new EffectComposer(renderer);
 composer.setPixelRatio(renderer.getPixelRatio());
-composer.setSize(window.innerWidth, window.innerHeight);
+composer.setSize(window.innerWidth, (window.visualViewport && window.visualViewport.height) || window.innerHeight);
 composer.addPass(new RenderPass(scene, camera));
 const bloom = new UnrealBloomPass(
   new THREE.Vector2(window.innerWidth * 0.5, window.innerHeight * 0.5), 0.34, 0.62, 0.9
@@ -5335,23 +5356,41 @@ function updateHud(now) {
   hudState.tris = info.triangles;
   hudState.calls = info.calls;
   hudEl.textContent = 'FPS ' + String(hudState.fps).padStart(3, ' ') + '  ·  ' + hudState.ms.toFixed(1) + ' ms\n'
-    + (hudState.tris / 1000).toFixed(0) + 'k tris  ·  ' + hudState.calls + ' calls  ·  ' + quality + '  ·  v58' + (placedItems.length ? '·' + placedItems.length : '');
+    + (hudState.tris / 1000).toFixed(0) + 'k tris  ·  ' + hudState.calls + ' calls  ·  ' + quality + '  ·  v59' + (placedItems.length ? '·' + placedItems.length : '');
   hudEl.className = hudState.fps < 30 ? 'warn' : '';
 }
+const STARTED_AT = performance.now();
 function adaptQuality() {
   if (qLock === 'high') return;
-  if (fpsAvg >= 30) { lowStreak = 0; return; }
+  if (performance.now() - STARTED_AT < 3000) return;      // ignore the load spike
+  if (fpsAvg >= 45) {
+    lowStreak = Math.max(0, lowStreak - 1);                // recover slowly when frames are fine again
+    if (lowStreak === 0 && quality === 'medium') {
+      quality = 'high';
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, isMobile ? 1.5 : 2));
+      composer.setPixelRatio(renderer.getPixelRatio());
+      bloom.enabled = true;
+    }
+    return;
+  }
+  if (fpsAvg >= 30) { lowStreak = Math.max(0, lowStreak - 1); return; }
   lowStreak++;
-  if (lowStreak === 2 && quality === 'high') {
+  if (lowStreak === 6 && quality === 'high') {
     quality = 'medium';
-    renderer.setPixelRatio(Math.min(renderer.getPixelRatio(), 1.15));
+    renderer.setPixelRatio(Math.min(renderer.getPixelRatio(), 1.2));
     composer.setPixelRatio(renderer.getPixelRatio());
     bloom.enabled = false;
-  } else if (lowStreak === 5 && quality === 'medium') {
+  } else if (lowStreak === 12 && quality === 'medium') {
     quality = 'low';
     renderer.shadowMap.enabled = false;
     sun.castShadow = false;
-    scene.traverse((o) => { if (o.isMesh) o.castShadow = false; });
+    scene.traverse((o) => {
+      if (o.isMesh) {
+        o.castShadow = false;
+        const mats = Array.isArray(o.material) ? o.material : [o.material];
+        for (const m of mats) if (m) m.needsUpdate = true;   // drop the shadow code path from the shaders
+      }
+    });
   }
 }
 
@@ -5364,8 +5403,10 @@ function onResize() {
   renderer.setSize(w, h);
   composer.setSize(w, h);
 }
-window.addEventListener('resize', onResize);
-if (window.visualViewport) window.visualViewport.addEventListener('resize', onResize);
+let _rsT = 0;
+function onResizeSoon() { clearTimeout(_rsT); _rsT = setTimeout(onResize, 150); }
+window.addEventListener('resize', onResizeSoon);
+if (window.visualViewport) window.visualViewport.addEventListener('resize', onResizeSoon);
 setTimeout(onResize, 350);
 setTimeout(onResize, 1200);
 window.addEventListener('orientationchange', () => setTimeout(onResize, 250));
@@ -5415,6 +5456,7 @@ function tick() {
   }
   if (firstFrame) {
     firstFrame = false;
+    window.__appStarted = true;
     const el = document.getElementById('loading');
     el.style.opacity = '0';
     setTimeout(() => el.remove(), 700);
