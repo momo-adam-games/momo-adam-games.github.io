@@ -758,18 +758,38 @@ document.head.appendChild(uiStyle);
 const ui = document.createElement('div');
 ui.id = 'ui';
 ui.innerHTML = '<div id="money">$5,000</div><div id="tools">'
+  + '<button data-k="road">طريق</button>'
   + '<button data-k="res" class="on">سكني</button>'
   + '<button data-k="shop">تجاري</button>'
   + '<button data-k="tower">برج</button>'
   + '<button data-k="tree">شجرة</button>'
   + '<button data-k="undo">↶ رجوع</button></div>';
 document.body.appendChild(ui);
+const camBar = document.createElement('div');
+camBar.id = 'cam';
+camBar.innerHTML = '<button id="camtop">من فوق</button><button id="camstreet">من الشارع</button>';
+document.body.appendChild(camBar);
+const camStyle = document.createElement('style');
+camStyle.textContent = '#cam { position:fixed; top:calc(10px + env(safe-area-inset-top)); right:10px; z-index:6; display:flex; gap:6px; }'
+  + '#cam button { font:inherit; font-size:12px; color:#dbe7f3; background:rgba(10,18,28,.72); border:1px solid rgba(140,180,220,.25);'
+  + ' border-radius:11px; padding:8px 11px; backdrop-filter:blur(10px); -webkit-backdrop-filter:blur(10px); }'
+  + '#cam button:active { transform:scale(.96); }';
+document.head.appendChild(camStyle);
+const camGoal = { pos: null, look: null };
+document.getElementById('camtop').addEventListener('click', () => {
+  camGoal.pos = new THREE.Vector3(70, 175, 130);
+  camGoal.look = new THREE.Vector3(0, 0, 0);
+});
+document.getElementById('camstreet').addEventListener('click', () => {
+  camGoal.pos = new THREE.Vector3(74, 7.5, 4.2);
+  camGoal.look = new THREE.Vector3(0, 9, 0);
+});
 const moneyEl = ui.querySelector('#money');
 
 // ---------------------------------------------------------------- build state
 let money = 5000;
 let tool = 'res';
-const COST = { res: 900, shop: 1300, tower: 3200, tree: 180 };
+const COST = { res: 900, shop: 1300, tower: 3200, tree: 180, road: 40 };
 const KEYOF = { res: 'resB', shop: 'shopA', tower: 'towerB' };
 const placedItems = [];
 let occupied = [];
@@ -842,18 +862,38 @@ const groundPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
 const hitPoint = new THREE.Vector3();
 let downAt = null;
 const canvasEl = renderer.domElement;
-canvasEl.addEventListener('pointerdown', (e) => { downAt = { x: e.clientX, y: e.clientY, t: performance.now() }; });
+let painting = false;
+function groundAt(clientX, clientY, out) {
+  const r = canvasEl.getBoundingClientRect();
+  ndc.x = ((clientX - r.left) / r.width) * 2 - 1;
+  ndc.y = -((clientY - r.top) / r.height) * 2 + 1;
+  raycaster.setFromCamera(ndc, camera);
+  return raycaster.ray.intersectPlane(groundPlane, out);
+}
+canvasEl.addEventListener('pointerdown', (e) => {
+  downAt = { x: e.clientX, y: e.clientY, t: performance.now() };
+  if (tool === 'road') {
+    painting = true;
+    if (groundAt(e.clientX, e.clientY, hitPoint)) {
+      addRoadTile(Math.round(hitPoint.x / TILE), Math.round(hitPoint.z / TILE));
+    }
+  }
+});
+canvasEl.addEventListener('pointermove', (e) => {
+  if (!painting) return;
+  if (groundAt(e.clientX, e.clientY, hitPoint)) {
+    addRoadTile(Math.round(hitPoint.x / TILE), Math.round(hitPoint.z / TILE));
+  }
+});
+canvasEl.addEventListener('pointerup', () => { painting = false; });
 canvasEl.addEventListener('pointerup', (e) => {
   if (!downAt) return;
   const moved = Math.hypot(e.clientX - downAt.x, e.clientY - downAt.y);
   const dur = performance.now() - downAt.t;
   downAt = null;
   if (moved > 9 || dur > 420) return;
-  const r = canvasEl.getBoundingClientRect();
-  ndc.x = ((e.clientX - r.left) / r.width) * 2 - 1;
-  ndc.y = -((e.clientY - r.top) / r.height) * 2 + 1;
-  raycaster.setFromCamera(ndc, camera);
-  if (!raycaster.ray.intersectPlane(groundPlane, hitPoint)) return;
+  if (tool === 'road') return;
+  if (!groundAt(e.clientX, e.clientY, hitPoint)) return;
   const x = Math.round(hitPoint.x / 2) * 2;
   const z = Math.round(hitPoint.z / 2) * 2;
   if (Math.abs(x) > 80 || Math.abs(z) < 10.5 || Math.abs(z) > 92) return;
@@ -862,6 +902,46 @@ canvasEl.addEventListener('pointerup', (e) => {
   }
   place(tool, x, z);
 });
+
+
+// ---------------------------------------------------------------- road grid
+const TILE = 6;
+const roadTiles = new Set();
+const tileKey = (gx, gz) => gx + ',' + gz;
+for (let gx = -13; gx <= 13; gx++) roadTiles.add(tileKey(gx, 0));
+const ROAD_CAP = 500;
+const tileGeo = new THREE.PlaneGeometry(TILE, TILE);
+tileGeo.rotateX(-Math.PI / 2);
+const roadMat = new THREE.MeshStandardMaterial({
+  map: M.asphalt.map, normalMap: M.asphalt.normalMap, roughnessMap: M.asphalt.roughnessMap,
+  roughness: 1.0, metalness: 0.0, color: 0xc6cace,
+});
+const roadMesh = new THREE.InstancedMesh(tileGeo, roadMat, ROAD_CAP);
+roadMesh.count = 0;
+roadMesh.receiveShadow = true;
+roadMesh.castShadow = false;
+roadMesh.frustumCulled = false;
+scene.add(roadMesh);
+let roadCount = 0;
+function addRoadTile(gx, gz) {
+  const k = tileKey(gx, gz);
+  if (roadTiles.has(k) || roadCount >= ROAD_CAP) return false;
+  if (money < COST.road) return false;
+  roadTiles.add(k);
+  dummy.position.set(gx * TILE, 0.012, gz * TILE);
+  dummy.rotation.set(0, 0, 0);
+  dummy.scale.set(1, 1, 1);
+  dummy.updateMatrix();
+  roadMesh.setMatrixAt(roadCount, dummy.matrix);
+  roadCount++;
+  roadMesh.count = roadCount;
+  roadMesh.instanceMatrix.needsUpdate = true;
+  setMoney(money - COST.road);
+  return true;
+}
+function onRoad(x, z) {
+  return roadTiles.has(tileKey(Math.round(x / TILE), Math.round(z / TILE)));
+}
 
 // ---------------------------------------------------------------- traffic
 const laneCars = [];
@@ -879,10 +959,15 @@ const laneCars = [];
     const glass = new THREE.Mesh(carGlassGeo, M.glass);
     const wh = new THREE.Mesh(wheelsGeo, M.dark); wh.castShadow = false;
     g.add(body, glass, wh);
-    const lane = i % 2;
-    g.position.set(-70 + i * 21, 0, lane === 0 ? 3.1 : -3.1);
-    g.rotation.y = lane === 0 ? Math.PI : 0;
-    g.userData = { lane, speed: 7 + (i % 4) * 1.6, dir: lane === 0 ? -1 : 1 };
+    const gx = -11 + i * 3;
+    g.position.set(gx * TILE, 0, 0);
+    g.rotation.y = i % 2 === 0 ? Math.PI : 0;
+    g.userData = {
+      gx, gz: 0,
+      dx: i % 2 === 0 ? -1 : 1, dz: 0,
+      speed: 6.5 + (i % 4) * 1.5,
+      v: 0,
+    };
     scene.add(g);
     laneCars.push(g);
   }
@@ -932,23 +1017,48 @@ function updateDynamic(dt) {
       o.scale.y = 1;
     }
   }
-  // cars
-  for (let i = 0; i < laneCars.length; i++) {
-    const c = laneCars[i];
+  // cars follow the painted road grid
+  for (const c of laneCars) {
     const d = c.userData;
-    let gap = Infinity;
-    for (let j = 0; j < laneCars.length; j++) {
-      if (j === i) continue;
-      const o = laneCars[j];
-      if (o.userData.lane !== d.lane) continue;
-      const delta = (o.position.x - c.position.x) * d.dir;
-      if (delta > 0 && delta < gap) gap = delta;
+    const nx = d.gx + d.dx, nz = d.gz + d.dz;
+    const hasNext = onRoad(nx * TILE, nz * TILE);
+    const tx = (hasNext ? nx : d.gx) * TILE;
+    const tz = (hasNext ? nz : d.gz) * TILE;
+    const lat = d.dx !== 0 ? (d.dx > 0 ? 1.4 : -1.4) : (d.dz > 0 ? -1.4 : 1.4);
+    const gx = d.dx !== 0 ? tx : tx + lat;
+    const gz = d.dx !== 0 ? tz + lat : tz;
+    const dx = gx - c.position.x;
+    const dz = gz - c.position.z;
+    const dist = Math.hypot(dx, dz);
+    let targetSpeed = d.speed;
+    for (const o of laneCars) {
+      if (o === c) continue;
+      const ox = o.position.x - c.position.x;
+      const oz = o.position.z - c.position.z;
+      const ahead = ox * d.dx + oz * d.dz;
+      const side = Math.abs(ox * d.dz - oz * d.dx);
+      if (ahead > 0 && ahead < 11 && side < 2.6) targetSpeed = 0;
     }
-    const target = gap < 9 ? 0 : d.speed;
-    c.userData.v = (c.userData.v || 0) + (target - (c.userData.v || 0)) * Math.min(1, dt * 2.6);
-    c.position.x += d.dir * c.userData.v * dt;
-    if (d.dir > 0 && c.position.x > 84) c.position.x = -84;
-    if (d.dir < 0 && c.position.x < -84) c.position.x = 84;
+    d.v += (targetSpeed - d.v) * Math.min(1, dt * 2.2);
+    if (dist > 0.001) {
+      c.position.x += (dx / dist) * d.v * dt;
+      c.position.z += (dz / dist) * d.v * dt;
+      c.rotation.y = Math.atan2(d.dx, d.dz);
+    }
+    if (dist < 0.9 && hasNext) {
+      d.gx = nx;
+      d.gz = nz;
+      const opts = [[d.dx, d.dz], [d.dz, -d.dx], [-d.dz, d.dx], [-d.dx, -d.dz]];
+      for (const [ndx, ndz] of opts) {
+        if (onRoad((d.gx + ndx) * TILE, (d.gz + ndz) * TILE)) { d.dx = ndx; d.dz = ndz; break; }
+      }
+    }
+  }
+  // camera presets
+  if (camGoal.pos) {
+    camera.position.lerp(camGoal.pos, Math.min(1, dt * 3.2));
+    controls.target.lerp(camGoal.look, Math.min(1, dt * 3.2));
+    if (camera.position.distanceTo(camGoal.pos) < 0.6) camGoal.pos = null;
   }
   // pedestrians
   for (let i = 0; i < peds.length; i++) {
@@ -969,7 +1079,7 @@ function updateDynamic(dt) {
   pedBodies.instanceMatrix.needsUpdate = true;
   pedHeads.instanceMatrix.needsUpdate = true;
 }
-window.__build = { place, undoLast, get money() { return money; }, get placed() { return placedItems.length; }, setTool: (k) => { tool = k; } };
+window.__build = { place, undoLast, addRoadTile, roadTiles, camGoal, get money() { return money; }, get placed() { return placedItems.length; }, setTool: (k) => { tool = k; } };
 
 // ---------------------------------------------------------------- controls
 const qLock = new URLSearchParams(location.search).get('q');
@@ -979,7 +1089,7 @@ controls.enableDamping = true;
 controls.dampingFactor = 0.075;
 controls.enablePan = false;
 controls.minDistance = 14;
-controls.maxDistance = 210;
+controls.maxDistance = 420;
 controls.minPolarAngle = 0.22;
 controls.maxPolarAngle = Math.PI * 0.492;
 controls.rotateSpeed = 0.62;
