@@ -71,7 +71,7 @@
 <div id="app"></div>
 <div id="hud">starting…</div>
 <div id="loading"><div id="loadstate"></div><div>building city block…</div><div class="bar"><i></i></div></div>
-<div id="ver">v31</div>
+<div id="ver">v32</div>
 <div id="err"></div>
 <script type="importmap">
 { "imports": {
@@ -1559,14 +1559,24 @@ function buildToolActive() {
   return !!(window.__dragMode && tool && tool !== 'road' && typeof ALL_ITEMS !== 'undefined' && ALL_ITEMS[tool]);
 }
 function fmt(n) { return String(Math.round(n)); }
+function unitCount(w, d) {
+  const it = ALL_ITEMS[tool]; if (!it) return 1;
+  const mm = (typeof MODEL_MAP !== 'undefined') ? MODEL_MAP[it.id] : null;
+  if (!mm) return 0;
+  return Math.max(1, Math.round(w / mm.w)) * Math.max(1, Math.round(d / mm.d));
+}
 function dragCost(w, d) {
   const it = ALL_ITEMS[tool]; if (!it) return 0;
+  const u = unitCount(w, d);
+  if (u > 1) return it.cost * u;
   const g = ghostForItem(tool);
   const base = Math.max(1, (g ? g.w : 8) * (g ? g.d : 8));
   return Math.max(50, Math.round(it.cost * (w * d) / base / 50) * 50);
 }
 function dragPop(w, d) {
   const it = ALL_ITEMS[tool]; if (!it || !it.pop) return 0;
+  const u2 = unitCount(w, d);
+  if (u2 > 1) return it.pop * u2;
   const g = ghostForItem(tool);
   const base = Math.max(1, (g ? g.w : 8) * (g ? g.d : 8));
   return Math.max(0, Math.round(it.pop * (w * d) / base));
@@ -2658,15 +2668,38 @@ function placeAny(kind, x, z, dims) {
   if (!item) return place(kind, x, z);
   if (!window.__noUnlock && POP.residents < item.unlock) return null;
   let cost = item.cost;
-  if (dims) {
+  let units = 1;
+  const mm = (typeof MODEL_MAP !== 'undefined') ? MODEL_MAP[item.id] : null;
+  if (dims && mm) {
+    const nx = Math.max(1, Math.round(dims.w / mm.w)), nz = Math.max(1, Math.round(dims.d / mm.d));
+    units = nx * nz;
+    cost = item.cost * units;
+  } else if (dims) {
     const gg = ghostForItem(kind);
     const base = Math.max(1, (gg ? gg.w : 8) * (gg ? gg.d : 8));
     cost = Math.max(50, Math.round(item.cost * (dims.w * dims.d) / base / 50) * 50);
   }
   if (money < cost) { moneyCard.classList.add('low'); setTimeout(() => moneyCard.classList.toggle('low', money < 400), 450); return null; }
-  const obj = catalogModel(item);
-  const bb0 = new THREE.Box3().setFromObject(obj);
-  const fw = Math.max(3, bb0.max.x - bb0.min.x), fd = Math.max(3, bb0.max.z - bb0.min.z);
+  let obj;
+  let fw, fd;
+  if (dims && mm && units > 1) {
+    // fill the drawn rectangle with real building units instead of stretching one model
+    const nx = Math.max(1, Math.round(dims.w / mm.w)), nz = Math.max(1, Math.round(dims.d / mm.d));
+    const uw = mm.w, ud = mm.d;
+    obj = new THREE.Group();
+    for (let ix = 0; ix < nx; ix++) {
+      for (let iz = 0; iz < nz; iz++) {
+        const unit = catalogModel(item);
+        unit.position.set(-(nx - 1) * uw / 2 + ix * uw, 0, -(nz - 1) * ud / 2 + iz * ud);
+        obj.add(unit);
+      }
+    }
+    fw = nx * uw; fd = nz * ud;
+  } else {
+    obj = catalogModel(item);
+    const bb0 = new THREE.Box3().setFromObject(obj);
+    fw = Math.max(3, bb0.max.x - bb0.min.x); fd = Math.max(3, bb0.max.z - bb0.min.z);
+  }
   if (typeof footprintBlocked === 'function') {
     const why = footprintBlocked(x, z, fw, fd);
     if (why) return null;
@@ -2675,11 +2708,11 @@ function placeAny(kind, x, z, dims) {
   obj.position.set(x, gy + 0.02, z);
   obj.rotation.y = z > 0 ? Math.PI : 0;
   obj.scale.set(1, 0.02, 1);
-  if (dims) obj.scale.set(Math.max(0.35, dims.w / fw), 1, Math.max(0.35, dims.d / fd));
+  if (dims && !(mm && units > 1)) obj.scale.set(Math.max(0.35, dims.w / fw), 1, Math.max(0.35, dims.d / fd));
   obj.userData = { born: performance.now(), kind: 'cat', cat: item.cat, item: item.id, cost, x, z, gy, key: 'tree' === item.id ? 'tree' : 'cat' };
   scene.add(obj);
   placedItems.push(obj);
-  occupied.push({ x, z, r: Math.max(5, fw / 2), halfW: (dims ? dims.w : fw) / 2, halfD: (dims ? dims.d : fd) / 2 });
+  occupied.push({ x, z, r: Math.max(5, fw / 2), halfW: (dims ? dims.w : fw) / 2, halfD: (dims ? dims.d : fd) / 2, units });
   setMoney(money - cost);
   window.__didBuild = true;
   if (typeof _onbProgress === 'function') _onbProgress();
@@ -2856,6 +2889,7 @@ if (new URLSearchParams(location.search).get('demo2')) {
 window.__roadV2 = true;
 const ROAD_W2 = 7.5;
 const SEG_COST = 12;          // per metre
+const MIN_ROAD = 6;           // shortest allowed segment (one cell)
 const ROADS = [];
 const roadAsphalt = new THREE.MeshStandardMaterial({ map: M.asphalt.map, normalMap: M.asphalt.normalMap, roughnessMap: M.asphalt.roughnessMap, roughness: 1, metalness: 0, color: 0x6f767c, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 });
 const walkMat2 = new THREE.MeshStandardMaterial({ color: 0xb6b1a6, roughness: 0.93, metalness: 0 });
@@ -3216,7 +3250,7 @@ function updateRoadPreview(px, pz) {
   const a = rdStart, b = rdCur || a;
   const len = Math.hypot(b.x - a.x, b.z - a.z);
   const cost = Math.round(len * SEG_COST);
-  const ok = money >= cost && len >= 3;
+  const ok = money >= cost && len >= MIN_ROAD;
   roadPrevMat.color.setHex(ok ? 0x5fd08a : 0xe0644f);
   markMat.color.setHex(ok ? 0x9df0bb : 0xff9d86);
   roadPrevMesh.visible = len > 0.5;
@@ -3232,7 +3266,7 @@ function updateRoadPreview(px, pz) {
   roadTip.style.left = Math.min(window.innerWidth - 150, Math.max(8, px + 12)) + 'px';
   roadTip.style.top = Math.max(8, pz - 42) + 'px';
   roadTip.textContent = Math.round(len) + ' م · ' + cost.toLocaleString('en-US') + ' ج.م'
-    + (len < 3 ? ' — قصير أوي' : (ok ? ' · دوس تاني للتثبيت' : ' — الفلوس مش كفاية'));
+    + (len < MIN_ROAD ? ' — أقل طول ٦ متر' : (ok ? ' · دوس تاني للتثبيت' : ' — الفلوس مش كفاية'));
   roadTip.style.color = ok ? '#eaf6ff' : '#ffb3a3';
 }
 function showRoadCancel(on) {
@@ -3260,7 +3294,7 @@ function commitRoad(a, b) {
   (window.__tapLog = window.__tapLog || []).push('commit ' + Math.round(a.x) + ',' + Math.round(a.z) + '->' + Math.round(b.x) + ',' + Math.round(b.z));
   const len = Math.hypot(b.x - a.x, b.z - a.z);
   const cost = Math.round(len * SEG_COST);
-  if (len < 3 || money < cost) return false;
+  if (len < MIN_ROAD || money < cost) { if (typeof toast === 'function') toast('أقل طول للطريق ' + MIN_ROAD + ' متر'); return false; }
   ROADS.push({ x1: a.x, z1: a.z, x2: b.x, z2: b.z, cost });
   window.__didRoad = true;
   if (typeof _onbProgress === 'function') _onbProgress();
@@ -3626,7 +3660,8 @@ setInterval(() => {
   window.__fsBtn = b;
 })();
 if (_qp.get('rect')) setTimeout(() => {
-  enterBuild(_qp.get('rect') === '1' ? 'res2' : _qp.get('rect'));
+  window.__noUnlock = true;
+  enterBuild((_qp.get('rect') === '1' || _qp.get('rect') === '2') ? 'res2' : _qp.get('rect'));
   const c = renderer.domElement, r = c.getBoundingClientRect();
   const fire = (t, fx, fy) => c.dispatchEvent(new PointerEvent(t, {
     clientX: r.left + r.width * fx, clientY: r.top + r.height * fy, pointerId: 1, bubbles: true,
@@ -3635,6 +3670,10 @@ if (_qp.get('rect')) setTimeout(() => {
   fire('pointerdown', 0.30, 0.55);
   fire('pointermove', 0.38, 0.60);
   fire('pointermove', 0.46, 0.66);
+  if (_qp.get('rect') === '2') {
+    fire('pointerup', 0.46, 0.66);
+    setTimeout(() => { const ok = document.getElementById('rectOk'); if (ok) ok.click(); }, 600);
+  }
   document.title = 'RECT w=' + (typeof drawState !== 'undefined' ? Math.round(drawState.w) + ' d=' + Math.round(drawState.d) : 'n/a');
 }, 2600);
 // ---- one-line onboarding strip (never covers the map, dismissible, remembered)
@@ -3704,7 +3743,7 @@ function updateHud(now) {
   hudState.tris = info.triangles;
   hudState.calls = info.calls;
   hudEl.textContent = 'FPS ' + String(hudState.fps).padStart(3, ' ') + '  ·  ' + hudState.ms.toFixed(1) + ' ms\n'
-    + (hudState.tris / 1000).toFixed(0) + 'k tris  ·  ' + hudState.calls + ' calls  ·  ' + quality + '  ·  v31' + (placedItems.length ? '·' + placedItems.length : '');
+    + (hudState.tris / 1000).toFixed(0) + 'k tris  ·  ' + hudState.calls + ' calls  ·  ' + quality + '  ·  v32' + (placedItems.length ? '·' + placedItems.length : '');
   hudEl.className = hudState.fps < 30 ? 'warn' : '';
 }
 function adaptQuality() {
