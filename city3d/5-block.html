@@ -419,7 +419,7 @@ if (false) {
 }
 
 // ---------------------------------------------------------------- building kit
-function newGeos() { return { concrete: [], facade: [], glass: [], metal: [], paint: [], accent: [], sign: [], dark: [], tile: [], tileGrey: [] }; }
+function newGeos() { return { concrete: [], facade: [], glass: [], metal: [], paint: [], accent: [], sign: [], dark: [], tile: [], tileGrey: [], pave: [], bark: [], leaf: [] }; }
 
 function addBalcony(g, w, x, y, z, depth) {
   box(g.concrete, w, 0.16, depth, x, y, z + depth / 2 - 0.02, { uv: 2 });
@@ -1194,7 +1194,7 @@ canvasEl.addEventListener('pointerup', (e) => {
   for (const o of occupied) {
     if (Math.hypot(o.x - x, o.z - z) < o.r + 5) return;
   }
-  place(tool, x, z);
+  placeAny(tool, x, z);
 });
 
 
@@ -1499,7 +1499,7 @@ document.body.appendChild(popCard);
 const popStyle = document.createElement('style');
 popStyle.textContent = `
 #popcard { position:fixed; z-index:7; left:50%; transform:translateX(-50%);
-  bottom:calc(108px + env(safe-area-inset-bottom)); display:flex; align-items:center; gap:8px;
+  bottom:calc(158px + env(safe-area-inset-bottom)); display:flex; align-items:center; gap:8px;
   font:inherit; font-size:13px; font-weight:600; color:#eaf6ff; padding:8px 15px; border-radius:13px;
   background:linear-gradient(180deg, rgba(18,30,44,.94), rgba(10,18,28,.94));
   border:1px solid rgba(120,190,255,.3); box-shadow:0 6px 20px rgba(0,0,0,.45); cursor:pointer; }
@@ -1551,7 +1551,16 @@ function recomputePop() {
     people += st.people; jobs += st.jobs; low += st.low; mid += st.mid; high += st.high;
   };
   for (const p of placements) add(p.key);
-  for (const o of placedItems) if (o.userData.key && o.userData.key !== 'tree') add(o.userData.key);
+  for (const o of placedItems) {
+    const it = o.userData.item && typeof ALL_ITEMS !== 'undefined' ? ALL_ITEMS[o.userData.item] : null;
+    if (it) {
+      people += it.pop || 0;
+      jobs += it.jobs || 0;
+      if (it.cat === 'res') { low += Math.round((it.pop || 0) * 0.7); mid += Math.round((it.pop || 0) * 0.3); }
+      continue;
+    }
+    if (o.userData.key && o.userData.key !== 'tree') add(o.userData.key);
+  }
   const residents = Math.round(people * occupancy);
   const scale = people > 0 ? residents / people : 0;
   POP.residents = residents;
@@ -1813,7 +1822,7 @@ function cityStats() {
   const taxes = Math.round(emp * perIncome * 0.12);
   const business = Math.round(jobs * 6);
   const income = taxes + business;
-  const upkeep = buildings * 45 + roads * 4;
+  const upkeep = (typeof catalogUpkeep === 'number' ? catalogUpkeep : buildings * 45) + roads * 4;
   const net = income - upkeep;
   const unempRate = wa ? une / wa : 0;
   const growth = Math.round(res * 0.006 * (jobs >= wa ? 1.5 : 0.6));
@@ -1875,8 +1884,12 @@ function renderStats() {
       + row('الأمان', s.safety + ' / 100') + meter(s.safety)
       + row('التلوث', s.pollution + ' / 100', s.pollution > 60 ? 'bad' : '')
       + meter(s.pollution)
-      + row('تغطية الكهرباء', '—')
-      + row('تغطية المياه', '—');
+      + row('تغطية الكهرباء', typeof COVER !== 'undefined' ? pct(COVER.power) : '—')
+      + row('تغطية المياه', typeof COVER !== 'undefined' ? pct(COVER.water) : '—')
+      + row('تغطية التعليم', typeof COVER !== 'undefined' ? pct(COVER.edu) : '—')
+      + row('تغطية الصحة', typeof COVER !== 'undefined' ? pct(COVER.health) : '—')
+      + row('تغطية الأمن', typeof COVER !== 'undefined' ? pct(COVER.safety) : '—')
+      + row('حالة النمو', typeof growthNote === 'string' && growthNote ? growthNote : '—');
   } else {
     html = row('عدد العربيات', n(s.carsOn))
       + row('متوسط سرعة الطرق', s.speed + ' كم/س')
@@ -1902,6 +1915,316 @@ if (qs6c.get('demo')) {
 setInterval(() => {
   if (statsPanel.classList.contains('open')) renderStats();
 }, 1000);
+
+// ---------------------------------------------------------------- building catalog
+const CATALOG = {
+  res: [
+    { id: 'res1', name: 'بيت دورين', cost: 900, pop: 26, jobs: 1, upkeep: 8, unlock: 0, model: 'resG' },
+    { id: 'res2', name: 'عمارة ٤ أدوار', cost: 1800, pop: 78, jobs: 2, upkeep: 14, unlock: 120, model: 'resA' },
+    { id: 'res3', name: 'عمارة ٨ أدوار', cost: 3400, pop: 165, jobs: 4, upkeep: 26, unlock: 500, model: 'resB' },
+    { id: 'res4', name: 'برج ١٥+', cost: 7200, pop: 360, jobs: 9, upkeep: 52, unlock: 1200, model: 'towerA' },
+  ],
+  shop: [
+    { id: 'shop1', name: 'محل صغير', cost: 1200, pop: 0, jobs: 22, upkeep: 10, unlock: 0, model: 'shopB' },
+    { id: 'shop2', name: 'سوق / مول', cost: 3000, pop: 0, jobs: 72, upkeep: 22, unlock: 300, model: 'shopC' },
+    { id: 'shop3', name: 'مول كبير', cost: 6500, pop: 0, jobs: 165, upkeep: 48, unlock: 900, model: 'mall' },
+  ],
+  admin: [
+    { id: 'adm1', name: 'بلدية', cost: 2600, pop: 0, jobs: 30, upkeep: 24, radius: 90, cover: 'safety', unlock: 200, model: 'cityhall' },
+    { id: 'adm2', name: 'محافظة', cost: 5200, pop: 0, jobs: 62, upkeep: 44, radius: 150, cover: 'safety', unlock: 900, model: 'governorate' },
+  ],
+  edu: [
+    { id: 'edu1', name: 'مدرسة ابتدائي', cost: 2200, pop: 0, jobs: 26, upkeep: 22, radius: 100, cover: 'edu', unlock: 150, model: 'school' },
+    { id: 'edu2', name: 'مدرسة ثانوي', cost: 3600, pop: 0, jobs: 38, upkeep: 32, radius: 130, cover: 'edu', unlock: 600, model: 'school2' },
+    { id: 'edu3', name: 'جامعة', cost: 8000, pop: 0, jobs: 120, upkeep: 70, radius: 200, cover: 'edu', unlock: 2000, model: 'university' },
+  ],
+  health: [
+    { id: 'heal1', name: 'عيادة', cost: 1800, pop: 0, jobs: 16, upkeep: 18, radius: 80, cover: 'health', unlock: 120, model: 'clinic' },
+    { id: 'heal2', name: 'مستشفى', cost: 6200, pop: 0, jobs: 90, upkeep: 58, radius: 165, cover: 'health', unlock: 1000, model: 'hospital' },
+  ],
+  industry: [
+    { id: 'ind1', name: 'ورشة', cost: 1400, pop: 0, jobs: 24, upkeep: 12, unlock: 80, model: 'workshop' },
+    { id: 'ind2', name: 'مصنع صغير', cost: 3200, pop: 0, jobs: 82, upkeep: 26, unlock: 400, model: 'factory' },
+    { id: 'ind3', name: 'مصنع كبير', cost: 6800, pop: 0, jobs: 190, upkeep: 52, unlock: 1100, model: 'factory2' },
+    { id: 'ind4', name: 'محطة كهربا', cost: 5200, pop: 0, jobs: 40, upkeep: 40, radius: 230, cover: 'power', unlock: 800, model: 'power' },
+    { id: 'ind5', name: 'محطة مياه', cost: 4200, pop: 0, jobs: 28, upkeep: 32, radius: 210, cover: 'water', unlock: 600, model: 'water' },
+  ],
+  services: [
+    { id: 'srv1', name: 'قسم شرطة', cost: 2400, pop: 0, jobs: 34, upkeep: 26, radius: 120, cover: 'safety', unlock: 250, model: 'police' },
+    { id: 'srv2', name: 'مطافى', cost: 2200, pop: 0, jobs: 30, upkeep: 24, radius: 110, cover: 'safety', unlock: 250, model: 'fire' },
+    { id: 'srv3', name: 'حديقة', cost: 900, pop: 0, jobs: 6, upkeep: 8, radius: 75, cover: 'park', unlock: 0, model: 'park' },
+  ],
+};
+const CAT_LABEL = { res: 'سكني', shop: 'تجاري', admin: 'إداري', edu: 'تعليمي', health: 'صحي', industry: 'صناعي', services: 'خدمات' };
+const ALL_ITEMS = {};
+for (const c of Object.keys(CATALOG)) for (const it of CATALOG[c]) { it.cat = c; ALL_ITEMS[it.id] = it; }
+
+// ---- models: each catalog item has its own shape, merged per material
+function groupFromGeos(g) {
+  const grp = new THREE.Group();
+  for (const k of Object.keys(g)) {
+    if (!g[k].length) continue;
+    const geo = mergeGeometries(g[k], false);
+    if (!geo) continue;
+    const mesh = new THREE.Mesh(geo, M[k]);
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    grp.add(mesh);
+  }
+  return grp;
+}
+function customModel(kind) {
+  const g = newGeos();
+  if (kind === 'mall') {
+    box(g.concrete, 26, 9, 16, 0, 4.5, 0, { uv: 3 });
+    box(g.glass, 25, 4.2, 0.3, 0, 3.2, 8.1);
+    box(g.accent, 26.4, 0.8, 16.4, 0, 9.3, 0, { uv: 3 });
+    box(g.sign, 12, 1.6, 0.4, 0, 7.4, 8.2, { uv: 2 });
+    box(g.concrete, 6, 2.6, 3, 0, 1.3, 10, { uv: 2 });
+  } else if (kind === 'cityhall') {
+    box(g.concrete, 18, 3.4, 12, 0, 1.7, 0, { uv: 3 });
+    box(g.concrete, 15, 3.2, 10, 0, 5, 0, { uv: 3 });
+    for (let i = -3; i <= 3; i++) cyl(g.concrete, 0.45, 0.45, 3.2, 8, i * 2.4, 1.6, 6.2);
+    box(g.accent, 18.4, 0.6, 12.4, 0, 6.9, 0, { uv: 3 });
+    cyl(g.metal, 0.08, 0.08, 6, 6, 0, 10, 0);
+  } else if (kind === 'governorate') {
+    box(g.concrete, 22, 4, 14, 0, 2, 0, { uv: 3 });
+    box(g.concrete, 16, 8, 11, 0, 8, 0, { uv: 3 });
+    box(g.glass, 15, 5, 0.3, 0, 8.5, 5.6);
+    const dome = new THREE.SphereGeometry(4, 14, 10, 0, Math.PI * 2, 0, Math.PI / 2);
+    dome.translate(0, 12, 0);
+    g.accent.push(dome);
+    cyl(g.metal, 0.1, 0.1, 3, 6, 0, 14, 0);
+  } else if (kind === 'school' || kind === 'school2') {
+    const w = kind === 'school' ? 20 : 24, fl = kind === 'school' ? 2 : 3;
+    box(g.concrete, w, fl * 3.4, 12, 0, (fl * 3.4) / 2, 0, { uv: 3 });
+    box(g.glass, w - 2, 1.3, 0.3, 0, 2.4, 6.1);
+    box(g.glass, w - 2, 1.3, 0.3, 0, 5.8, 6.1);
+    box(g.accent, w + 0.4, 0.5, 12.4, 0, fl * 3.4, 0, { uv: 3 });
+    box(g.pave, w + 8, 0.12, 10, 0, 0.07, 11, { uv: 4 });
+    cyl(g.metal, 0.08, 0.08, 5.5, 6, -w / 2 + 1, 2.7, 9);
+  } else if (kind === 'university') {
+    box(g.concrete, 30, 5, 18, 0, 2.5, 0, { uv: 4 });
+    box(g.concrete, 12, 12, 10, 0, 6, 0, { uv: 3 });
+    box(g.glass, 11, 8, 0.3, 0, 7, 5.1);
+    const dome2 = new THREE.SphereGeometry(4.6, 16, 10, 0, Math.PI * 2, 0, Math.PI / 2);
+    dome2.translate(0, 12, 0);
+    g.accent.push(dome2);
+    box(g.pave, 32, 0.12, 12, 0, 0.07, 14, { uv: 4 });
+  } else if (kind === 'clinic') {
+    box(g.concrete, 11, 6.6, 9, 0, 3.3, 0, { uv: 3 });
+    box(g.glass, 10, 2.2, 0.3, 0, 2.2, 4.6);
+    box(g.sign, 2.4, 2.4, 0.3, 0, 5.2, 4.6, { uv: 1 });
+    box(g.accent, 0.7, 1.8, 0.35, 0, 5.2, 4.75, { uv: 1 });
+    box(g.accent, 1.8, 0.7, 0.35, 0, 5.2, 4.75, { uv: 1 });
+  } else if (kind === 'hospital') {
+    box(g.concrete, 20, 18, 15, 0, 9, 0, { uv: 4 });
+    box(g.glass, 19, 1.2, 0.3, 0, 4, 7.6);
+    box(g.glass, 19, 1.2, 0.3, 0, 7, 7.6);
+    box(g.glass, 19, 1.2, 0.3, 0, 10, 7.6);
+    box(g.sign, 3.2, 3.2, 0.4, 0, 15, 7.7, { uv: 1 });
+    box(g.accent, 0.9, 2.4, 0.45, 0, 15, 7.85, { uv: 1 });
+    box(g.accent, 2.4, 0.9, 0.45, 0, 15, 7.85, { uv: 1 });
+    cyl(g.concrete, 4, 4, 0.5, 14, 0, 18.3, 0);
+  } else if (kind === 'workshop') {
+    box(g.concrete, 9, 4.5, 7, 0, 2.25, 0, { uv: 3 });
+    box(g.metal, 9.4, 0.5, 7.4, 0, 4.7, 0, { uv: 3 });
+    box(g.metal, 4, 3, 0.3, 0, 1.5, 3.6, { uv: 2 });
+  } else if (kind === 'factory' || kind === 'factory2') {
+    const w = kind === 'factory' ? 16 : 24, d = kind === 'factory' ? 12 : 16;
+    box(g.concrete, w, 7, d, 0, 3.5, 0, { uv: 4 });
+    box(g.metal, w + 0.6, 0.6, d + 0.6, 0, 7.2, 0, { uv: 4 });
+    box(g.glass, w - 3, 1.6, 0.3, 0, 5, d / 2 + 0.2);
+    cyl(g.metal, 1.1, 1.3, 12, 10, -w / 3, 6, -d / 4);
+    if (kind === 'factory2') {
+      cyl(g.metal, 1.1, 1.3, 12, 10, w / 3, 6, -d / 4);
+      cyl(g.concrete, 2.2, 2.2, 7, 12, w / 3 + 5, 3.5, d / 3);
+    }
+  } else if (kind === 'power') {
+    box(g.concrete, 14, 1.2, 12, 0, 0.6, 0, { uv: 4 });
+    box(g.metal, 5, 3.4, 4, -3, 2.3, 0, { uv: 2 });
+    for (const px of [3.5, 7.5]) {
+      cyl(g.metal, 0.35, 0.55, 14, 6, px, 7, -2);
+      box(g.metal, 5, 0.25, 0.25, px, 12, -2, { uv: 2 });
+      box(g.metal, 4, 0.25, 0.25, px, 9.5, -2, { uv: 2 });
+    }
+  } else if (kind === 'water') {
+    cyl(g.concrete, 0.7, 0.9, 12, 8, -3, 6, -2);
+    cyl(g.concrete, 0.7, 0.9, 12, 8, 3, 6, -2);
+    cyl(g.concrete, 0.7, 0.9, 12, 8, 0, 6, 2.5);
+    cyl(g.metal, 4.6, 4.6, 4, 16, 0, 13, 0);
+    cyl(g.metal, 4.8, 4.8, 0.4, 16, 0, 15.2, 0);
+    box(g.metal, 5, 3, 4, 0, 1.5, 6, { uv: 2 });
+  } else if (kind === 'police') {
+    box(g.concrete, 12, 6, 9, 0, 3, 0, { uv: 3 });
+    box(g.glass, 11, 1.4, 0.3, 0, 3.4, 4.6);
+    box(g.accent, 12.4, 0.5, 9.4, 0, 6.2, 0, { uv: 3 });
+    box(g.sign, 1.2, 1.2, 1.2, 0, 7, 3, { uv: 1 });
+  } else if (kind === 'fire') {
+    box(g.concrete, 13, 6.5, 10, 0, 3.25, 0, { uv: 3 });
+    box(g.accent, 4, 4.2, 0.35, -3.5, 2.1, 5.1, { uv: 2 });
+    box(g.accent, 4, 4.2, 0.35, 3.5, 2.1, 5.1, { uv: 2 });
+    box(g.concrete, 3.4, 12, 3.4, 5, 6, -3, { uv: 2 });
+    box(g.sign, 2.6, 0.9, 0.3, 0, 6, 5.15, { uv: 1 });
+  } else if (kind === 'park') {
+    box(g.pave, 16, 0.1, 14, 0, 0.06, 0, { uv: 4 });
+    box(g.leaf, 12, 0.12, 10, 0, 0.14, 0, { uv: 4 });
+    for (const [px, pz] of [[-4, -3], [4, -3], [-4, 3], [4, 3], [0, 0]]) {
+      cyl(g.bark, 0.25, 0.3, 2.4, 6, px, 1.2, pz);
+      const c = new THREE.IcosahedronGeometry(1.7, 0);
+      c.translate(px, 3.4, pz);
+      g.leaf.push(c);
+    }
+  }
+  return groupFromGeos(g);
+}
+const MODEL_CACHE = {};
+function catalogModel(item) {
+  if (MODEL_CACHE[item.id]) return MODEL_CACHE[item.id].clone();
+  let grp;
+  if (VARIANTS[item.model]) grp = buildingGroup(item.model);
+  else grp = customModel(item.model);
+  MODEL_CACHE[item.id] = grp;
+  return grp.clone();
+}
+
+// ---- placement
+let catalogUpkeep = 0;
+function placeAny(kind, x, z) {
+  const item = ALL_ITEMS[kind];
+  if (!item) return place(kind, x, z);
+  if (!window.__noUnlock && POP.residents < item.unlock) return null;
+  if (money < item.cost) { moneyCard.classList.add('low'); setTimeout(() => moneyCard.classList.toggle('low', money < 400), 450); return null; }
+  const obj = catalogModel(item);
+  obj.position.set(x, 0.02, z);
+  obj.rotation.y = z > 0 ? Math.PI : 0;
+  obj.scale.set(1, 0.02, 1);
+  obj.userData = { born: performance.now(), kind: 'cat', cat: item.cat, item: item.id, cost: item.cost, x, z, key: 'tree' === item.id ? 'tree' : 'cat' };
+  scene.add(obj);
+  placedItems.push(obj);
+  occupied.push({ x, z, r: Math.max(5, item.radius ? 6 : 6) });
+  setMoney(money - item.cost);
+  renderer.shadowMap.needsUpdate = true;
+  recomputePop();
+  return obj;
+}
+
+// ---- coverage + growth
+function resBuildings() {
+  return placedItems.filter((o) => o.userData.item && ALL_ITEMS[o.userData.item] && ALL_ITEMS[o.userData.item].pop > 0);
+}
+function coverageFor(type) {
+  const res = resBuildings();
+  if (!res.length) return 0;
+  const sources = placedItems.filter((o) => {
+    const it = o.userData.item && ALL_ITEMS[o.userData.item];
+    return it && it.cover === type;
+  });
+  if (!sources.length) return 0;
+  let covered = 0;
+  for (const b of res) {
+    for (const s of sources) {
+      const it = ALL_ITEMS[s.userData.item];
+      if (Math.hypot(s.position.x - b.position.x, s.position.z - b.position.z) <= it.radius) { covered++; break; }
+    }
+  }
+  return covered / res.length;
+}
+const COVER = { edu: 0, health: 0, safety: 0, power: 0, water: 0, park: 0 };
+let growthNote = '';
+function recalcCity() {
+  catalogUpkeep = 0;
+  for (const o of placedItems) {
+    const it = o.userData.item && ALL_ITEMS[o.userData.item];
+    if (it) catalogUpkeep += it.upkeep;
+  }
+  for (const k of Object.keys(COVER)) COVER[k] = coverageFor(k);
+  const avg = (COVER.edu + COVER.health + COVER.safety + COVER.power + COVER.water) / 5;
+  const target = 0.34 + 0.58 * avg + COVER.park * 0.04;
+  occupancy += (Math.min(0.96, target) - occupancy) * 0.25;
+  growthNote = avg < 0.25 ? 'هجرة: الخدمات ناقصة' : avg > 0.7 ? 'نمو سريع' : 'نمو متوسط';
+  recomputePop();
+}
+setInterval(() => { if (placedItems.length) recalcCity(); }, 3000);
+
+// ---- UI: category bar + item strip
+const CATS = Object.keys(CATALOG);
+let curCat = 'res';
+const itemsEl = document.createElement('div');
+itemsEl.id = 'items';
+document.body.appendChild(itemsEl);
+const catBar = document.createElement('div');
+catBar.id = 'catbar';
+document.body.appendChild(catBar);
+const catStyle = document.createElement('style');
+catStyle.textContent = `
+#catbar { position:fixed; z-index:7; left:0; right:0; bottom:calc(6px + env(safe-area-inset-bottom));
+  display:flex; gap:4px; padding:0 6px; overflow-x:auto; scrollbar-width:none; }
+#catbar::-webkit-scrollbar { display:none; }
+#catbar button { flex:0 0 auto; font:inherit; font-size:10.5px; color:#c6d6e6; background:linear-gradient(180deg, rgba(22,34,48,.95), rgba(12,20,30,.95));
+  border:1px solid rgba(120,170,220,.25); border-radius:11px; padding:7px 7px; min-height:44px; min-width:44px; }
+#catbar button.on { color:#fff; background:linear-gradient(180deg,#2f7fd8,#1e5fa8); border-color:#5aa8ff; }
+#items { position:fixed; z-index:7; left:0; right:0; bottom:calc(58px + env(safe-area-inset-bottom));
+  display:flex; gap:6px; padding:0 8px; overflow-x:auto; scrollbar-width:none; }
+#items::-webkit-scrollbar { display:none; }
+#items button { flex:0 0 auto; min-width:96px; text-align:right; font:inherit; color:#dbe9f6;
+  background:linear-gradient(180deg, rgba(18,30,44,.96), rgba(10,18,28,.96));
+  border:1px solid rgba(120,190,255,.28); border-radius:13px; padding:8px 10px; }
+#items button.on { border-color:#5aa8ff; box-shadow:0 0 0 2px rgba(90,180,255,.35); }
+#items button.locked { opacity:.45; }
+#items .nm { display:block; font-size:11.5px; font-weight:700; }
+#items .cs { display:block; font-size:10.5px; color:#9fb6cc; margin-top:2px; }
+#tools, #ui #tools { display:none; }
+`;
+document.head.appendChild(catStyle);
+CATS.forEach((c) => {
+  const b = document.createElement('button');
+  b.textContent = CAT_LABEL[c];
+  b.dataset.cat = c;
+  b.className = c === curCat ? 'on' : '';
+  b.addEventListener('click', () => { curCat = c; renderItems(); catBar.querySelectorAll('button').forEach((x) => x.classList.toggle('on', x.dataset.cat === c)); });
+  catBar.appendChild(b);
+});
+const roadBtn = document.createElement('button');
+roadBtn.textContent = 'طريق';
+roadBtn.addEventListener('click', () => { tool = 'road'; });
+const undoBtn = document.createElement('button');
+undoBtn.textContent = 'رجوع';
+undoBtn.addEventListener('click', () => undoLast());
+const statsBtn = document.createElement('button');
+statsBtn.textContent = 'إحصاء';
+statsBtn.addEventListener('click', () => toggleStats());
+catBar.append(roadBtn, undoBtn, statsBtn);
+
+function renderItems() {
+  itemsEl.innerHTML = '';
+  for (const it of CATALOG[curCat]) {
+    const b = document.createElement('button');
+    const locked = POP.residents < it.unlock;
+    b.className = (tool === it.id ? 'on ' : '') + (locked ? 'locked' : '');
+    b.innerHTML = '<span class="nm">' + it.name + '</span><span class="cs">$' + it.cost.toLocaleString('en-US')
+      + (locked ? ' · يحتاج ' + it.unlock + ' ساكن' : (it.radius ? ' · تغطية ' + it.radius + 'م' : '')) + '</span>';
+    b.addEventListener('click', () => {
+      if (locked) return;
+      tool = it.id;
+      renderItems();
+    });
+    itemsEl.appendChild(b);
+  }
+}
+renderItems();
+setInterval(() => { if (itemsEl.children.length) renderItems(); }, 4000);
+window.__catalog = { ALL_ITEMS, placeAny, COVER, CATALOG };
+// test scene with service buildings so the models can be checked
+if (new URLSearchParams(location.search).get('demo2')) {
+  window.__noUnlock = true;
+  money = 999999; setMoney(money);
+  const plan = [['res2', -40, 26], ['res2', -14, 26], ['res3', 12, 26], ['res1', 34, 24],
+    ['edu1', -46, -26], ['heal1', -20, -28], ['ind4', 8, -30], ['ind5', 34, -26], ['srv1', 54, 26], ['srv3', -60, 2]];
+  plan.forEach(([id, x, z]) => placeAny(id, x, z));
+  for (let gx = -8; gx <= 8; gx++) addRoadTile(gx, 0);
+  recalcCity();
+}
 
 // ---------------------------------------------------------------- controls
 const qLock = new URLSearchParams(location.search).get('q');
