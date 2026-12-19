@@ -784,7 +784,7 @@ scene.add(carBodies, carGlass, wheels);
 
 // distant skyline
 {
-  const sky2 = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshStandardMaterial({ color: 0x9aa7b3, roughness: 1, metalness: 0 }), 46);
+  const sky2 = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshBasicMaterial({ color: 0xc6d3df, fog: true }), 46);
   for (let i = 0; i < 46; i++) {
     const a = (i / 46) * Math.PI * 2 + 0.3;
     const r = 420 + ((i * 53) % 220);
@@ -876,7 +876,7 @@ function applyTimeOfDay() {
   M.lamp.emissiveIntensity = 2.2 + 2.6 * n;
   M.sign.emissiveIntensity = 1.5 + 1.6 * n;
   const sk = scene.getObjectByName('skyline');
-  if (sk) sk.material.color.setHex(0x9aa7b3).lerp(new THREE.Color(0x111a26), n);
+  if (sk) sk.material.color.setHex(0xc6d3df).lerp(new THREE.Color(0x0e1725), n);
   const elev = THREE.MathUtils.degToRad(26 * (1 - n) + 4 * n);
   const az = THREE.MathUtils.degToRad(38 + 300 * n);
   sunVec.setFromSphericalCoords(1, Math.PI / 2 - elev, az);
@@ -889,10 +889,27 @@ document.getElementById('nightbtn').addEventListener('click', (e) => {
   nightTarget = nightTarget > 0.5 ? 0 : 1;
   e.currentTarget.textContent = nightTarget > 0.5 ? 'نهار' : 'ليل';
 });
-document.getElementById('camstreet').addEventListener('click', () => {
-  camGoal.pos = new THREE.Vector3(74, 7.5, 4.2);
-  camGoal.look = new THREE.Vector3(0, 9, 0);
-});
+// street camera: stand on the road centreline; if the line of sight is blocked,
+// lift the camera until it clears the buildings instead of ending up inside one
+function streetCam() {
+  const look = new THREE.Vector3(0, 11, 0);
+  const pos = new THREE.Vector3(62, 9, 0);
+  const dir = new THREE.Vector3();
+  const rc = new THREE.Raycaster();
+  for (let i = 0; i < 8; i++) {
+    dir.copy(pos).sub(look).normalize();
+    rc.set(look, dir);
+    rc.far = look.distanceTo(pos) - 0.5;
+    const hit = rc.intersectObjects(scene.children, true).filter((h) => h.object.isMesh && h.object.visible && h.object.name !== 'skyline' && h.object.name !== 'ground' && h.object.name !== 'road');
+    if (!hit.length) break;
+    pos.y += 4.5;
+    pos.x += 3;
+  }
+  camGoal.pos = pos;
+  camGoal.look = look;
+}
+document.getElementById('camstreet').addEventListener('click', streetCam);
+window.__streetCam = streetCam;
 const moneyEl = ui.querySelector('#money');
 const moneyCard = ui.querySelector('#moneycard');
 
@@ -1305,7 +1322,7 @@ function updatePreview(x, z) {
 
 
 // ---------------------------------------------------------------- population model
-const POP = { residents: 0, children: 0, youth: 0, seniors: 0, male: 0, female: 0, jobs: 0, employed: 0, unemployed: 0, literate: 0, low: 0, mid: 0, high: 0, income: 0 };
+const POP = { residents: 0, children: 0, youth: 0, seniors: 0, male: 0, female: 0, jobs: 0, workingAge: 0, employed: 0, unemployed: 0, shortage: 0, literate: 0, low: 0, mid: 0, high: 0, income: 0 };
 let occupancy = 0.88;
 const popCard = document.createElement('button');
 popCard.id = 'popcard';
@@ -1379,12 +1396,17 @@ function recomputePop() {
   POP.male = Math.round(residents * 0.51);
   POP.female = residents - POP.male;
   POP.jobs = jobs;
-  const workingAge = POP.youth + Math.round(POP.seniors * 0.35);
+  // everyone 15+ is of working age: employed + unemployed always equals it exactly
+  const workingAge = POP.youth + POP.seniors;
+  POP.workingAge = workingAge;
   POP.employed = Math.min(workingAge, jobs);
-  POP.unemployed = Math.max(0, workingAge - POP.employed);
+  POP.unemployed = workingAge - POP.employed;
+  POP.shortage = Math.max(0, jobs - POP.employed);
   POP.literate = Math.round(residents * Math.min(0.97, 0.80 + (simTime / 600) * 0.06));
-  const income = residents > 0 ? Math.round((POP.low * 420 + POP.mid * 980 + POP.high * 2400) / residents) : 0;
-  POP.income = income;
+  // average income is earned by the employed only
+  const share = residents > 0 ? POP.employed / residents : 0;
+  const earned = Math.round(POP.low * share) * 420 + Math.round(POP.mid * share) * 980 + Math.round(POP.high * share) * 2400;
+  POP.income = POP.employed > 0 ? Math.round(earned / POP.employed) : 0;
   renderPop();
 }
 
@@ -1397,8 +1419,10 @@ function renderPop() {
     ['شباب (15-40)', POP.youth.toLocaleString('en-US') + '  ·  ' + pct(POP.youth)],
     ['كبار (41+)', POP.seniors.toLocaleString('en-US') + '  ·  ' + pct(POP.seniors)],
     ['ذكور / إناث', POP.male.toLocaleString('en-US') + ' / ' + POP.female.toLocaleString('en-US')],
+    ['في سن العمل (15+)', POP.workingAge.toLocaleString('en-US')],
     ['وظايف متاحة', POP.jobs.toLocaleString('en-US')],
     ['عامل / عاطل', POP.employed.toLocaleString('en-US') + ' / ' + POP.unemployed.toLocaleString('en-US')],
+    ...(POP.shortage > 0 ? [['محتاجين عمالة', POP.shortage.toLocaleString('en-US')]] : []),
     ['متعلم', POP.literate.toLocaleString('en-US') + '  ·  ' + pct(POP.literate)],
     ['منخفض / متوسط / عالي', pct(POP.low) + ' / ' + pct(POP.mid) + ' / ' + pct(POP.high)],
     ['متوسط الدخل الشهري', '$' + POP.income.toLocaleString('en-US')],
@@ -1618,10 +1642,35 @@ window.addEventListener('orientationchange', () => setTimeout(onResize, 250));
 renderer.info.autoReset = false;
 let shadowWarm = 8;
 let firstFrame = true;
+// keep the camera out of buildings and above the pavement
+const camBox = new THREE.Box3();
+const camBoxSize = new THREE.Vector3();
+function liftCamera() {
+  const p = camera.position;
+  if (p.y < 2.2) p.y = 2.2;
+  const check = (obj) => {
+    if (!obj.userData || !obj.userData.key || obj.userData.key === 'tree') return;
+    if (!obj.userData.bb) {
+      camBox.setFromObject(obj);
+      obj.userData.bb = {
+        x0: camBox.min.x - 0.7, x1: camBox.max.x + 0.7,
+        z0: camBox.min.z - 0.7, z1: camBox.max.z + 0.7,
+        top: camBox.max.y + 1.4,
+      };
+    }
+    const b = obj.userData.bb;
+    if (p.x > b.x0 && p.x < b.x1 && p.z > b.z0 && p.z < b.z1 && p.y < b.top) {
+      p.y = b.top;
+      if (camGoal.pos) camGoal.pos.y = Math.max(camGoal.pos.y, b.top);
+    }
+  };
+  for (const o of placedItems) check(o);
+}
 function tick() {
   requestAnimationFrame(tick);
   const dt = clock.getDelta();
   controls.update();
+  liftCamera();
   updateDynamic(dt);
   if (shadowWarm > 0) { shadowWarm--; renderer.shadowMap.needsUpdate = true; }
   renderer.info.reset();
