@@ -71,7 +71,7 @@
 <div id="app"></div>
 <div id="hud">starting…</div>
 <div id="loading"><div id="loadstate"></div><div>building city block…</div><div class="bar"><i></i></div></div>
-<div id="ver">v50</div>
+<div id="ver">v51</div>
 <div id="err"></div>
 <script type="importmap">
 { "imports": {
@@ -1969,8 +1969,8 @@ function updatePreview(x, z) {
 
 
 // ---------------------------------------------------------------- population model
-const POP = { residents: 0, children: 0, youth: 0, seniors: 0, male: 0, female: 0, jobs: 0, workingAge: 0, employed: 0, unemployed: 0, shortage: 0, literate: 0, low: 0, mid: 0, high: 0, income: 0 };
-let occupancy = 0.88;
+const POP = { residents: 0, capacity: 0, units: 0, children: 0, youth: 0, seniors: 0, male: 0, female: 0, jobs: 0, workingAge: 0, employed: 0, unemployed: 0, shortage: 0, literate: 0, low: 0, mid: 0, high: 0, income: 0 };
+let occupancy = 0.25;   // services decide this; recalcCity() sets it
 const popCard = document.createElement('button');
 popCard.id = 'popcard';
 popCard.innerHTML = '<span class="pcl">السكان</span><span id="popnum">0</span>';
@@ -2023,6 +2023,40 @@ function statsFor(key) {
   return { people, jobs: Math.round(area * s.floors * 0.5), low: 0, mid: Math.round(people * 0.35), high: Math.round(people * 0.65) };
 }
 
+// ---- one deterministic population model for every building
+// capacity comes from geometry, occupancy from the services the city actually has
+const UNIT_AREA = 70;        // m2 per dwelling
+const PERSONS_PER_UNIT = 3.2;
+const JOB_AREA = 28;         // m2 of floor area per workplace
+function modelStats(u) {
+  if (!u) return null;
+  if (u._m) return u._m;
+  let w = u.bw, d = u.bd, floors = u.floors, cat = u.cat;
+  if (!w && u.key && typeof SPECS !== 'undefined' && SPECS[u.key]) {
+    const s = SPECS[u.key];
+    w = s.w; d = s.d; floors = s.floors; cat = s.cat;
+  }
+  if (!w || !d || !floors) return null;
+  const area = w * d;
+  const perFloor = Math.max(1, Math.round(area / UNIT_AREA));
+  let units = 0, capacity = 0, jobs = 0;
+  if (cat === 'res') {
+    units = perFloor * floors;
+    capacity = Math.round(units * PERSONS_PER_UNIT);
+    jobs = Math.round(area * floors * 0.02);
+  } else if (cat === 'shop') {
+    const workFloors = Math.max(1, floors - 1);
+    units = perFloor * Math.max(0, floors - 1);
+    jobs = Math.round(area * workFloors / JOB_AREA);
+  } else if (cat === 'industry') {
+    jobs = Math.round(area * floors / 45);
+  } else {
+    jobs = Math.round(area * floors / 32);
+  }
+  const m = { cat, area, units, capacity, jobs, w, d, floors };
+  u._m = m;
+  return m;
+}
 function recomputePop() {
   let people = 0, jobs = 0, low = 0, mid = 0, high = 0;
   const add = (key) => {
@@ -2030,20 +2064,25 @@ function recomputePop() {
     people += st.people; jobs += st.jobs; low += st.low; mid += st.mid; high += st.high;
   };
   for (const p of placements) add(p.key);
+  let capacity = 0, unitsTotal = 0;
   for (const o of placedItems) {
-    const it = o.userData.item && typeof ALL_ITEMS !== 'undefined' ? ALL_ITEMS[o.userData.item] : null;
-    if (it) {
-      const u = o.userData.units || 1;
-      people += (it.pop || 0) * u;
-      jobs += (it.jobs || 0) * u;
-      if (it.cat === 'res') { low += Math.round((it.pop || 0) * 0.7) * u; mid += Math.round((it.pop || 0) * 0.3) * u; }
+    const m = modelStats(o.userData);
+    if (m) {
+      unitsTotal += m.units;
+      capacity += m.capacity;
+      jobs += m.jobs;
+      const occ = Math.round(m.capacity * occupancy);
+      people += occ;
+      if (m.cat === 'res') { low += Math.round(occ * 0.7); mid += occ - Math.round(occ * 0.7); }
       continue;
     }
     if (o.userData.key && o.userData.key !== 'tree') add(o.userData.key);
   }
-  const residents = Math.round(people * occupancy);
+  const residents = Math.round(people);
   const scale = people > 0 ? residents / people : 0;
   POP.residents = residents;
+  POP.capacity = capacity;
+  POP.units = unitsTotal;
   POP.low = Math.round(low * scale);
   POP.mid = Math.round(mid * scale);
   POP.high = Math.max(0, residents - POP.low - POP.mid);
@@ -2068,7 +2107,8 @@ function recomputePop() {
 }
 
 function renderPop() {
-  document.getElementById('popnum').textContent = POP.residents.toLocaleString('en-US');
+  document.getElementById('popnum').textContent = POP.residents.toLocaleString('en-US')
+    + (POP.capacity ? ' / ' + POP.capacity.toLocaleString('en-US') : '');
   document.getElementById('p-res').textContent = POP.residents.toLocaleString('en-US') + ' مواطن';
   const pct = (v) => (POP.residents ? Math.round((v / POP.residents) * 100) : 0) + '%';
   const rows = [
@@ -2126,7 +2166,6 @@ let simTime = 0;
 let popTimer = 0;
 function updateDynamic(dt) {
   simTime += dt;
-  occupancy = Math.min(1, 0.88 + simTime / 900);
   popTimer += dt;
   if (popTimer > 2.5) { popTimer = 0; recomputePop(); }
   // build animation: 400 ms ground frame, then a 1.2 s rise with a puff of dust
@@ -2774,12 +2813,13 @@ function recalcCity() {
   }
   for (const k of Object.keys(COVER)) COVER[k] = coverageFor(k);
   const avg = (COVER.edu + COVER.health + COVER.safety + COVER.power + COVER.water) / 5;
-  const target = 0.34 + 0.58 * avg + COVER.park * 0.04;
-  occupancy += (Math.min(0.96, target) - occupancy) * 0.25;
+  // occupancy is a function of what the city provides, not of elapsed time
+  occupancy = Math.min(0.97, 0.25 + 0.70 * avg + COVER.park * 0.05);
   growthNote = avg < 0.25 ? 'هجرة: الخدمات ناقصة' : avg > 0.7 ? 'نمو سريع' : 'نمو متوسط';
   recomputePop();
+  if (window.__updateDemand) window.__updateDemand();
 }
-setInterval(() => { if (placedItems.length) recalcCity(); }, 3000);
+setInterval(recalcCity, 3000);
 
 // ---- UI: category bar + item strip
 const CATS = Object.keys(CATALOG);
@@ -4094,6 +4134,7 @@ const ZMETA = {
   O: { name: 'إداري', col: 0x9a63d8 },
 };
 const ZORDER = ['R', 'C', 'I', 'O'];
+const ZCAT = { R: 'res', C: 'shop', I: 'industry', O: 'admin' };
 let zoneType = 'R';
 let zoneMode = false;
 let zoneDemand = { R: 0.66, C: 0.50, I: 0.34, O: 0.24 };
@@ -4305,15 +4346,19 @@ function addZoneBuilding(spec, x, z, rot, tint, type, floors) {
   }
   const ex = Math.abs(Math.cos(rot)) > 0.5 ? spec.w : spec.d;
   const ez = Math.abs(Math.cos(rot)) > 0.5 ? spec.d : spec.w;
-  ZBUILT.push({ x, z, ex, ez, type, floors, rot, tint });
+  const entry = arguments[7] || null;
+  if (!entry) ZBUILT.push({ x, z, ex, ez, type, floors, rot, tint });
   ZSTATS.buildings++;
   ZSTATS.tris += Math.round(tris);
   // population/jobs ride on the existing model: a proxy entry with a synthetic item
-  const it = zoneItemFor(type, floors);
   const proxy = new THREE.Object3D();
   proxy.position.set(x, gy, z);
-  proxy.userData = { item: it.id, units: it.units, key: 'tree', x, z, gy, kind: 'zone', zoneType: type };
+  proxy.userData = {
+    key: 'tree', x, z, gy, kind: 'zone', zoneType: type,
+    bw: spec.w, bd: spec.d, floors: spec.floors, cat: ZCAT[type] || 'res',
+  };
   placedItems.push(proxy);
+  (entry || ZBUILT[ZBUILT.length - 1]).proxy = proxy;
   return true;
 }
 const ZSTATS = { buildings: 0, tris: 0 };
@@ -4330,13 +4375,59 @@ function zoneItemFor(type, floors) {
   return { id: 'zind', units: 1 };
 }
 
+function updateDemand() {
+  const cap = (typeof POP !== 'undefined' && POP.capacity) || 0;
+  const res = (typeof POP !== 'undefined' && POP.residents) || 0;
+  const jobs = (typeof POP !== 'undefined' && POP.jobs) || 0;
+  const workforce = Math.round(res * 0.55);
+  const vacancy = cap > 0 ? Math.max(0, (cap - res) / cap) : 1;
+  const clampD = (v) => Math.max(0.30, Math.min(1, v));
+  zoneDemand.R = clampD(0.30 + 1.10 * vacancy);
+  zoneDemand.C = clampD(0.32 + (workforce * 0.45 - jobs) / Math.max(30, workforce * 0.45));
+  zoneDemand.I = clampD(0.28 + (workforce * 0.25 - jobs * 0.4) / Math.max(30, workforce * 0.25));
+  zoneDemand.O = clampD(0.26 + (workforce * 0.30 - jobs * 0.5) / Math.max(30, workforce * 0.30));
+}
+window.__updateDemand = updateDemand;
+const ZBLOCK = new Map();          // "i,k" -> reason
+function cellStatus(i, k) {
+  const cx = i * ZCELL, cz = k * ZCELL;
+  if (!zoneCellFree(cx, cz, ZCELL, ZCELL)) return 'busy';
+  const nr = nearestRoad(cx, cz);
+  if (!nr || nr.dist > 20) return 'road';
+  return 'ok';
+}
+function refreshZoneStatus() {
+  ZBLOCK.clear();
+  for (const [key] of ZONES) {
+    const [i, k] = key.split(',').map(Number);
+    const st = cellStatus(i, k);
+    if (st !== 'ok') ZBLOCK.set(key, st);
+  }
+  return ZBLOCK;
+}
+window.__zoneStatus = () => {
+  refreshZoneStatus();
+  const out = { ok: 0, road: 0, busy: 0 };
+  for (const [key] of ZONES) out[ZBLOCK.get(key) || 'ok']++;
+  return out;
+};
 function attemptGrowth() {
-  const live = ZORDER.filter((t) => zoneDemand[t] > 0.15);
-  if (!live.length) return false;
-  let total = 0;
-  for (const t of live) total += zoneDemand[t];
-  let roll = Math.random() * total, type = live[0];
-  for (const t of live) { roll -= zoneDemand[t]; if (roll <= 0) { type = t; break; } }
+  // order the types by how much demand they have, but try each one that has cells
+  const live = ZORDER.filter((t) => zoneDemand[t] > 0.15)
+    .sort((a, b) => zoneDemand[b] - zoneDemand[a]);
+  const withCells = live.filter((t) => {
+    for (const [, zt] of ZONES) if (zt === t) return true;
+    return false;
+  });
+  if (!withCells.length) return false;
+  const pickType = () => {
+    let total = 0;
+    for (const t of withCells) total += zoneDemand[t];
+    let roll = Math.random() * total;
+    for (const t of withCells) { roll -= zoneDemand[t]; if (roll <= 0) return t; }
+    return withCells[0];
+  };
+  const type = pickType();
   const cells = [];
   for (const [key, t] of ZONES) if (t === type) cells.push(key);
   if (!cells.length) return false;
@@ -4356,11 +4447,14 @@ function attemptGrowth() {
     const alongX = Math.abs(Math.cos(rot)) > 0.5;
     const maxW = Math.max(1, Math.round(nr.dist > 0 ? (nr.dist - 2) / ZCELL : 1));
     let wCells = 1 + Math.floor(Math.random() * 4);
-    const dCells = Math.random() > 0.45 ? 3 : 2;
+    let dCells = Math.random() > 0.45 ? 3 : 2;
     // keep the plot off the carriageway
     if (nr.dist < (wCells > 1 ? 12 : 9)) wCells = 1;
     // shrink the plot until every cell it covers is zoned the same way and empty
     let ok = false;
+    const minD = 1;
+    for (let dc = dCells; dc >= minD; dc--) {
+    dCells = dc;
     for (let wc = wCells; wc >= 1; wc--) {
       const ex = alongX ? wc * ZCELL : dCells * ZCELL;
       const ez = alongX ? dCells * ZCELL : wc * ZCELL;
@@ -4378,7 +4472,7 @@ function attemptGrowth() {
       const bd = Math.max(4.2, dCells * ZCELL - 1.6);
       const spec = pickSpec(type, bw, bd, (i * 31 + k * 17 + ZSTATS.buildings * 7.13));
       const tint = zoneTint(type, i * 3.7 + k * 1.3 + ZSTATS.buildings * 0.61);
-      addZoneBuilding(spec, cx, cz, rot, tint, type, spec.floors);
+      startConstruction(spec, cx, cz, rot, tint, type, wc, dCells, alongX);
       // the plot belongs to the building now: clear the cells it covers
       for (let a = 0; a < wc; a++) {
         for (let b = 0; b < dCells; b++) {
@@ -4387,12 +4481,14 @@ function attemptGrowth() {
           ZONES.delete(zoneKey(Math.round((cx + ox) / ZCELL), Math.round((cz + oz) / ZCELL)));
         }
       }
-      zoneDemand[type] = Math.max(0.05, zoneDemand[type] - 0.16);
       queueRebuild();
       zoneDirty = true;
       if (typeof recomputePop === 'function') recomputePop();
+      updateDemand();
       ok = true;
       break;
+    }
+    if (ok) return true;
     }
     if (ok) return true;
   }
@@ -4404,12 +4500,12 @@ const _zonePrevUpdate = updateDynamic;
 updateDynamic = function (dt) {
   _zonePrevUpdate(dt);
   const step = Math.min(0.25, dt || 0.016);
-  for (const t of ZORDER) zoneDemand[t] = Math.min(1, zoneDemand[t] + step * 0.016);
   if (growthOn) {
     growthAcc += step;
     if (growthAcc > 2.2) { growthAcc = 0; attemptGrowth(); }
   }
   if (zoneDirty) refreshZoneOverlay();
+  updateSites(performance.now());
   if (zoneMode && zCursorOn) updateZoneCursor();
 };
 
@@ -4441,7 +4537,21 @@ window.addEventListener('pointerdown', (e) => {
   e.preventDefault();
   zPainting = true;
   zLastX = e.clientX; zLastY = e.clientY;
-  if (groundAt(e.clientX, e.clientY, zHit)) paintZone(zHit.x, zHit.z);
+  if (groundAt(e.clientX, e.clientY, zHit)) {
+    const before = ZONES.size;
+    paintZone(zHit.x, zHit.z);
+    if (ZONES.size === before) {
+      // already painted: explain what this cell is waiting for
+      const i = Math.round(zHit.x / ZCELL), k = Math.round(zHit.z / ZCELL);
+      const key = zoneKey(i, k);
+      if (ZONES.has(key)) {
+        const st = cellStatus(i, k);
+        toast(st === 'ok' ? 'الخلية جاهزة — مستنية دورها في النمو'
+          : st === 'road' ? 'الخلية بعيدة عن الطريق — مدّ طريق جنبها'
+            : 'فيها مبنى أو موقع بناء بالفعل');
+      }
+    }
+  }
   if (typeof renderer !== 'undefined') renderer.shadowMap.needsUpdate = true;
 }, true);
 window.addEventListener('pointermove', (e) => {
@@ -4514,8 +4624,16 @@ function syncZoneUI() {
 setInterval(() => {
   if (!zoneMode) return;
   for (const t of ZORDER) zBarEls[t].style.width = Math.round(zoneDemand[t] * 100) + '%';
-  zInfoEl.textContent = 'مباني: ' + ZSTATS.buildings + '  ·  خلايا ملوّنة: ' + ZONES.size
-    + '  ·  النمو: ' + (growthOn ? 'شغّال' : 'واقف') + '  ·  سعر الخلية $' + ZONE_COST;
+  refreshZoneStatus();
+  let okCells = 0, roadCells = 0, busyCells = 0;
+  for (const [key] of ZONES) {
+    const st = ZBLOCK.get(key);
+    if (st === 'road') roadCells++; else if (st === 'busy') busyCells++; else okCells++;
+  }
+  zInfoEl.textContent = 'مباني: ' + ZSTATS.buildings + '  ·  مواقع تحت الإنشاء: ' + SITES.length
+    + '  ·  خلايا: ' + ZONES.size + ' (جاهزة ' + okCells + ' · بعيدة عن طريق ' + roadCells + ' · مشغولة ' + busyCells + ')'
+    + '  ·  طلب: س ' + Math.round(zoneDemand.R * 100) + '% ت ' + Math.round(zoneDemand.C * 100)
+    + '% ص ' + Math.round(zoneDemand.I * 100) + '% إ ' + Math.round(zoneDemand.O * 100) + '%';
 }, 600);
 function setZoneMode(on) {
   zoneMode = !!on;
@@ -4626,6 +4744,294 @@ window.__zones = {
   }, 2600);
 })();
 
+// ---------------------------------------------------------------- building card: every number has a source
+const bldCard = document.createElement('div');
+bldCard.id = 'bldCard';
+bldCard.style.cssText = 'position:fixed;z-index:12;left:50%;transform:translateX(-50%);bottom:calc(92px + env(safe-area-inset-bottom));'
+  + 'display:none;min-width:250px;max-width:92vw;padding:12px 14px;border-radius:16px;background:rgba(10,18,28,.95);'
+  + 'border:1px solid rgba(120,190,255,.3);box-shadow:0 10px 30px rgba(0,0,0,.5);color:#e6f1fa;font-family:system-ui;';
+document.body.appendChild(bldCard);
+function showBuildingCard(b) {
+  const p = b.proxy && b.proxy.userData;
+  const m = p && modelStats(p);
+  if (!m) return;
+  const occ = Math.round(m.capacity * occupancy);
+  const rows = [
+    ['النوع', ZMETA[b.type] ? ZMETA[b.type].name : b.type],
+    ['المساحة', Math.round(m.w) + ' × ' + Math.round(m.d) + ' م · ' + m.floors + ' دور'],
+    ['الوحدات', String(m.units)],
+    ['السعة', m.capacity + ' ساكن'],
+    ['المسكون', occ + ' ساكن'],
+    ['الوظايف', String(m.jobs)],
+  ];
+  bldCard.innerHTML = '<div style="display:flex;align-items:center;gap:8px;margin-bottom:8px">'
+    + '<b style="font:800 13px/1 system-ui;flex:1">تفصيل المبنى</b>'
+    + '<button id="bldClose" style="padding:7px 11px;border-radius:10px;border:0;background:rgba(255,255,255,.12);color:#dbeaf7;font:800 12px/1 system-ui">✕</button></div>'
+    + rows.map(([k, v]) => '<div style="display:flex;justify-content:space-between;gap:14px;font:700 12px/1.9 system-ui">'
+      + '<span style="color:#9fb6c9">' + k + '</span><span>' + v + '</span></div>').join('');
+  bldCard.style.display = 'block';
+  bldCard.querySelector('#bldClose').addEventListener('click', (e) => { e.stopPropagation(); bldCard.style.display = 'none'; });
+}
+function buildingAt(x, z) {
+  for (const b of ZBUILT) {
+    if (Math.abs(x - b.x) <= b.ex / 2 + 0.4 && Math.abs(z - b.z) <= b.ez / 2 + 0.4) return b;
+  }
+  return null;
+}
+let tapX = 0, tapY = 0, tapT = 0;
+window.addEventListener('pointerdown', (e) => { tapX = e.clientX; tapY = e.clientY; tapT = performance.now(); }, true);
+window.addEventListener('pointerup', (e) => {
+  if (zoneMode || (typeof tool !== 'undefined' && tool)) return;
+  if (Math.hypot(e.clientX - tapX, e.clientY - tapY) > 10 || performance.now() - tapT > 700) return;
+  if (!groundAt(e.clientX, e.clientY, zHit)) return;
+  const b = buildingAt(zHit.x, zHit.z);
+  if (b) showBuildingCard(b); else bldCard.style.display = 'none';
+}, true);
+window.__card = { at: buildingAt, show: showBuildingCard };
+
+// ---------------------------------------------------------------- test harness (?pop=1): 3 known buildings, expected by hand
+(function () {
+  const q = new URLSearchParams(location.search);
+  if (!q.get('pop')) return;
+  setTimeout(() => {
+    try {
+      const specs = [
+        { type: 'R', spec: { cat: 'res', w: 23.4, d: 15.4, floors: 4, balconies: true, roof: 'tanks' } },
+        { type: 'R', spec: { cat: 'res', w: 15.4, d: 15.4, floors: 7, balconies: false, roof: 'ac' } },
+        { type: 'C', spec: { cat: 'shop', w: 31.4, d: 15.4, floors: 3, ground: 'wide', roof: 'ac' } },
+      ];
+      let n = 0;
+      for (const s of specs) {
+        addZoneBuilding(s.spec, -60 + n * 60, -40, 0, 0xf2ece0, s.type, s.spec.floors);
+        n++;
+      }
+      queueRebuild();
+      recomputePop();
+      updateDemand();
+      // the same arithmetic, done by hand in the test
+      let cap = 0, units = 0, jobs = 0;
+      for (const s of specs) {
+        const area = s.spec.w * s.spec.d;
+        const per = Math.max(1, Math.round(area / UNIT_AREA));
+        if (s.spec.cat === 'res') { units += per * s.spec.floors; cap += Math.round(per * s.spec.floors * PERSONS_PER_UNIT); }
+        else { jobs += Math.round(area * Math.max(1, s.spec.floors - 1) / JOB_AREA); }
+      }
+      document.title = 'POP expectCap=' + cap + ' gotCap=' + POP.capacity
+        + ' | expectRes=' + Math.round(cap * occupancy) + ' gotRes=' + POP.residents
+        + ' | occ=' + occupancy.toFixed(3) + ' | units=' + POP.units + '/' + units
+        + ' | jobs=' + POP.jobs + '/' + jobs;
+      if (ZBUILT.length) showBuildingCard(ZBUILT[0]);
+    } catch (e) { document.title = 'POP ERROR ' + e.message; }
+  }, 2600);
+})();
+
+// ---------------------------------------------------------------- construction sites: foundation, scaffold, crane, progress
+const SITES = [];
+const SITE_MAX = 3;
+const matScaffold = new THREE.MeshStandardMaterial({ color: 0xb08a52, roughness: 0.9, metalness: 0.05 });
+const matSteel = new THREE.MeshStandardMaterial({ color: 0xd8d2c4, roughness: 0.55, metalness: 0.6 });
+const matBarrier = new THREE.MeshStandardMaterial({ color: 0xe2703a, roughness: 0.85 });
+const matFresh = new THREE.MeshStandardMaterial({ color: 0xcfc8bb, roughness: 0.95 });
+
+function startConstruction(spec, x, z, rot, tint, type, wc, dCells, alongX) {
+  if (SITES.length >= SITE_MAX) return false;
+  const ex = alongX ? wc * ZCELL : dCells * ZCELL;
+  const ez = alongX ? dCells * ZCELL : wc * ZCELL;
+  const entry = { x, z, ex, ez, type, floors: spec.floors, rot, tint, site: true };
+  ZBUILT.push(entry);
+  const gy = (typeof terrainHeight === 'function' ? terrainHeight(x, z) : 0);
+  const grp = new THREE.Group();
+  grp.position.set(x, gy, z);
+  grp.rotation.y = rot;
+  scene.add(grp);
+
+  // foundation slab + stub columns
+  const slab = new THREE.Mesh(new THREE.BoxGeometry(ex * 0.94, 0.3, ez * 0.94), matFresh);
+  slab.position.y = 0.15;
+  slab.receiveShadow = true;
+  grp.add(slab);
+
+  const H = Math.max(6, spec.floors * 3.3);
+  const colGeo = new THREE.BoxGeometry(0.45, 1, 0.45);
+  const cols = [];
+  for (const sx of [-1, 1]) {
+    for (const sz of [-1, 1]) {
+      const c = new THREE.Mesh(colGeo, matFresh);
+      c.position.set(sx * (ex / 2 - 0.6), 0.15, sz * (ez / 2 - 0.6));
+      c.scale.y = 0.5;
+      c.castShadow = true;
+      grp.add(c);
+      cols.push(c);
+    }
+  }
+
+  // the rising shell: one box that grows a floor at a time
+  const shell = new THREE.Mesh(new THREE.BoxGeometry(ex * 0.86, 1, ez * 0.86), matFresh);
+  shell.position.y = 0.3;
+  shell.scale.y = 0.01;
+  shell.castShadow = true;
+  shell.receiveShadow = true;
+  shell.visible = false;
+  grp.add(shell);
+
+  // scaffolding on the street side (+Z local)
+  const scaff = new THREE.Group();
+  const sh = Math.min(H, 14);
+  for (let lvl = 0; lvl < Math.ceil(sh / 2.4); lvl++) {
+    const y = 1.2 + lvl * 2.4;
+    const bar = new THREE.Mesh(new THREE.BoxGeometry(ex * 0.96, 0.09, 0.09), matScaffold);
+    bar.position.set(0, y, ez / 2 + 0.45);
+    scaff.add(bar);
+  }
+  for (let px = -ex / 2; px <= ex / 2 + 0.01; px += Math.max(2, ex / 4)) {
+    const post = new THREE.Mesh(new THREE.BoxGeometry(0.1, sh, 0.1), matScaffold);
+    post.position.set(px, sh / 2, ez / 2 + 0.45);
+    scaff.add(post);
+  }
+  scaff.traverse((o) => { if (o.isMesh) o.castShadow = true; });
+  grp.add(scaff);
+
+  // site barriers on the plot edge
+  const barrier = new THREE.Group();
+  for (const [bw, bd, bx, bz] of [[ex, 0.16, 0, ez / 2], [ex, 0.16, 0, -ez / 2], [0.16, ez, ex / 2, 0], [0.16, ez, -ex / 2, 0]]) {
+    const b = new THREE.Mesh(new THREE.BoxGeometry(bw, 0.9, bd), matBarrier);
+    b.position.set(bx, 0.45, bz);
+    barrier.add(b);
+  }
+  grp.add(barrier);
+
+  // tower crane beside the plot
+  const crane = new THREE.Group();
+  const mast = new THREE.Mesh(new THREE.BoxGeometry(0.55, 1, 0.55), matSteel);
+  mast.scale.y = H + 6;
+  mast.position.y = (H + 6) / 2;
+  mast.castShadow = true;
+  crane.add(mast);
+  const jibArm = new THREE.Group();
+  jibArm.position.y = H + 6;
+  const jib = new THREE.Mesh(new THREE.BoxGeometry(13, 0.35, 0.45), matSteel);
+  jib.position.x = 5.5;
+  jibArm.add(jib);
+  const counter = new THREE.Mesh(new THREE.BoxGeometry(3.2, 0.4, 0.6), matSteel);
+  counter.position.x = -2.6;
+  jibArm.add(counter);
+  const hook = new THREE.Mesh(new THREE.BoxGeometry(0.06, 3.2, 0.06), matSteel);
+  hook.position.set(8.5, -1.7, 0);
+  jibArm.add(hook);
+  jibArm.traverse((o) => { if (o.isMesh) o.castShadow = true; });
+  crane.add(jibArm);
+  crane.position.set(-ex / 2 - 2.2, 0, -ez / 2 - 1.4);
+  grp.add(crane);
+
+  // floating progress bar
+  const bar = document.createElement('div');
+  bar.style.cssText = 'position:fixed;z-index:9;transform:translate(-50%,-50%);width:78px;height:9px;border-radius:5px;'
+    + 'background:rgba(8,14,20,.82);border:1px solid rgba(140,200,255,.45);pointer-events:none;overflow:hidden;display:none';
+  const fill = document.createElement('div');
+  fill.style.cssText = 'height:100%;width:0%;background:linear-gradient(90deg,#57c07a,#9ae6a6);';
+  bar.appendChild(fill);
+  document.body.appendChild(bar);
+
+  const site = {
+    spec, x, z, rot, tint, type, entry, grp, shell, cols, scaff, barrier, crane, jibArm,
+    t0: performance.now(), dur: Math.min(40000, 18000 + spec.floors * 1300),
+    bar, fill, ex, ez, H,
+  };
+  SITES.push(site);
+  return true;
+}
+
+function updateSites(now) {
+  for (let i = SITES.length - 1; i >= 0; i--) {
+    const s = SITES[i];
+    const p = Math.max(0, Math.min(1, (now - s.t0) / s.dur));
+    // 0-30% foundation + columns, 30-90% floors, 90-100% facade and finish
+    const colH = Math.min(1, p / 0.3) * Math.min(s.H, 9);
+    for (const c of s.cols) c.scale.y = Math.max(0.3, colH);
+    if (p > 0.3) {
+      s.shell.visible = true;
+      const rise = (p - 0.3) / 0.6;
+      s.shell.scale.y = Math.max(0.01, rise * s.H);
+      s.shell.position.y = 0.3 + (rise * s.H) / 2;
+    }
+    s.jibArm.rotation.y = now * 0.0006;
+    s.scaff.visible = p < 0.95;
+    s.crane.visible = p < 0.98;
+    s.barrier.visible = p < 0.99;
+    s.fill.style.width = Math.round(p * 100) + '%';
+    // bar above the plot, projected to the screen
+    const v = new THREE.Vector3(s.x, (typeof terrainHeight === 'function' ? terrainHeight(s.x, s.z) : 0) + s.H + 3, s.z).project(camera);
+    if (v.z < 1) {
+      s.bar.style.display = 'block';
+      s.bar.style.left = ((v.x * 0.5 + 0.5) * window.innerWidth) + 'px';
+      s.bar.style.top = ((-v.y * 0.5 + 0.5) * window.innerHeight) + 'px';
+    } else s.bar.style.display = 'none';
+    if (p >= 1) {
+      // finished: swap the site for the real building
+      scene.remove(s.grp);
+      s.grp.traverse((o) => { if (o.isMesh) { o.geometry.dispose(); } });
+      s.bar.remove();
+      SITES.splice(i, 1);
+      s.entry.site = false;
+      addZoneBuilding(s.spec, s.x, s.z, s.rot, s.tint, s.type, s.spec.floors, s.entry);
+      queueRebuild();
+      if (typeof recomputePop === 'function') recomputePop();
+      updateDemand();
+    }
+  }
+}
+
+// ---------------------------------------------------------------- test harness (?site=1)
+(function () {
+  const q = new URLSearchParams(location.search);
+  if (!q.get('site')) return;
+  setTimeout(() => {
+    try {
+      const specs = [
+        { type: 'R', spec: { cat: 'res', w: 22, d: 14, floors: 6, balconies: true, roof: 'tanks' }, wc: 3, dc: 2 },
+        { type: 'O', spec: { cat: 'tower', w: 14, d: 14, floors: 12, fins: true, roof: 'mixed' }, wc: 2, dc: 2 },
+      ];
+      let i = 0;
+      for (const s of specs) {
+        startConstruction(s.spec, -30 + i * 34, -22, i ? Math.PI / 2 : 0, 0xefe6d4, s.type, s.wc, s.dc, true);
+        i++;
+      }
+      // wind the first site to 45% so the screenshot shows a half-built block
+      if (SITES[0]) { SITES[0].dur = 600000; SITES[0].t0 = performance.now() - SITES[0].dur * 0.45; }
+      if (SITES[1]) { SITES[1].dur = 600000; SITES[1].t0 = performance.now() - SITES[1].dur * 0.70; }
+      camera.position.set(-6, 26, 34);
+      controls.target.set(-14, 6, -22);
+      controls.update();
+      document.title = 'SITE sites=' + SITES.length + ' max=' + SITE_MAX;
+    } catch (e) { document.title = 'SITE ERROR ' + e.message; }
+  }, 2600);
+})();
+
+// ---------------------------------------------------------------- test harness (?adm=1): six admin cells must build
+(function () {
+  const q = new URLSearchParams(location.search);
+  if (!q.get('adm')) return;
+  setTimeout(() => {
+    try {
+      zoneType = 'O';
+      let painted = 0;
+      for (let n = 0; n < 400 && painted < 8; n++) {
+        const x = (Math.random() * 2 - 1) * 55, z = (Math.random() * 2 - 1) * 55;
+        if (typeof roadDist === 'function' && roadDist(x, z) < 15 && paintZone(x, z)) painted++;
+      }
+      updateDemand();
+      let built = 0;
+      for (let n = 0; n < 40; n++) if (attemptGrowth()) built++;
+      const types = {};
+      for (const b of ZBUILT) types[b.type] = (types[b.type] || 0) + 1;
+      const st = window.__zoneStatus();
+      document.title = 'ADM painted=' + painted + ' sites=' + SITES.length + ' built=' + built
+        + ' types=' + JSON.stringify(types) + ' cells=' + JSON.stringify(st)
+        + ' demandO=' + zoneDemand.O.toFixed(2);
+    } catch (e) { document.title = 'ADM ERROR ' + e.message; }
+  }, 2600);
+})();
+
 // ---------------------------------------------------------------- controls
 const qLock = new URLSearchParams(location.search).get('q');
 const controls = new OrbitControls(camera, renderer.domElement);
@@ -4673,7 +5079,7 @@ function updateHud(now) {
   hudState.tris = info.triangles;
   hudState.calls = info.calls;
   hudEl.textContent = 'FPS ' + String(hudState.fps).padStart(3, ' ') + '  ·  ' + hudState.ms.toFixed(1) + ' ms\n'
-    + (hudState.tris / 1000).toFixed(0) + 'k tris  ·  ' + hudState.calls + ' calls  ·  ' + quality + '  ·  v50' + (placedItems.length ? '·' + placedItems.length : '');
+    + (hudState.tris / 1000).toFixed(0) + 'k tris  ·  ' + hudState.calls + ' calls  ·  ' + quality + '  ·  v51' + (placedItems.length ? '·' + placedItems.length : '');
   hudEl.className = hudState.fps < 30 ? 'warn' : '';
 }
 function adaptQuality() {
