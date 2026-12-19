@@ -99,7 +99,7 @@
 </script>
 <div id="hud">starting…</div>
 <div id="loading"><div id="loadstate"></div><div>building city block…</div><div class="bar"><i></i></div></div>
-<div id="ver">v78</div>
+<div id="ver">v79</div>
 <div id="err"></div>
 <script type="importmap">
 { "imports": {
@@ -1704,8 +1704,9 @@ function showHud(cx, cz, w, d, ok, yellow, msg) {
   sizeHud.style.top = ((-v.y + 1) / 2 * 100).toFixed(2) + '%';
   sizeHud.style.display = 'block';
   const cost = dragCost(w, d), pop = dragPop(w, d);
-  sizeHud.innerHTML = '<div style="font-size:21px">' + fmt(w) + 'م × ' + fmt(d) + 'م</div>' +
-    '<div style="opacity:.85;font-size:15px">' + fmt(w * d) + ' م² · ' + cost.toLocaleString('en-US') + (pop ? ' · ' + pop + ' ساكن' : '') + '</div>' +
+  const side = Math.max(w, d);
+  sizeHud.innerHTML = '<div style="font-size:21px">' + fmt(side) + ' م × ' + fmt(side) + ' م</div>' +
+    '<div style="opacity:.85;font-size:15px">' + fmt(side * side) + ' م² · ' + cost.toLocaleString('en-US') + (pop ? ' · ' + pop + ' ساكن' : '') + '</div>' +
     (msg ? '<div style="color:' + (yellow ? '#ffd166' : '#ff9d86') + ';font-size:13px">' + msg + '</div>' : '');
 }
 document.getElementById('rectOk').addEventListener('click', (ev) => {
@@ -1859,10 +1860,12 @@ canvasEl.addEventListener('pointermove', (e) => {
   if (!groundAt(e.clientX, e.clientY, hitPoint)) return;
   let x1 = Math.round(hitPoint.x), z1 = Math.round(hitPoint.z);
   const dx = x1 - drawState.x0, dz = z1 - drawState.z0;
-  drawState.w = Math.min(MAX_SIDE, Math.abs(dx));
-  drawState.d = Math.min(MAX_SIDE, Math.abs(dz));
-  drawState.x1 = drawState.x0 + Math.sign(dx || 1) * drawState.w;
-  drawState.z1 = drawState.z0 + Math.sign(dz || 1) * drawState.d;
+  // the plot is always square: the longer drag extent sets both sides
+  const side = Math.min(MAX_SIDE, Math.max(Math.abs(dx), Math.abs(dz)));
+  drawState.w = side;
+  drawState.d = side;
+  drawState.x1 = drawState.x0 + Math.sign(dx || 1) * side;
+  drawState.z1 = drawState.z0 + Math.sign(dz || 1) * side;
   updateDragGhost();
 }, true);
 canvasEl.addEventListener('pointerup', (e) => {
@@ -4933,8 +4936,9 @@ function attemptGrowth() {
     if (Math.hypot(nr.dx || 0, nr.dz || 0) > 0.5) rot = Math.atan2(nr.dz, nr.dx);
     let alongX = Math.abs(Math.cos(rot)) > 0.5;
     const maxW = Math.max(1, Math.round(nr.dist > 0 ? (nr.dist - 2) / ZCELL : 1));
+    // plots grown inside a zone keep a square footprint too
     let wCells = 1 + Math.floor(Math.random() * 4);
-    let dCells = Math.random() > 0.45 ? 3 : 2;
+    let dCells = wCells;
     // keep the plot off the carriageway
     if (nr.dist < (wCells > 1 ? 12 : 9)) wCells = 1;
     // shrink the plot until every cell it covers is zoned the same way and empty
@@ -4942,7 +4946,8 @@ function attemptGrowth() {
     const minD = 1;
     for (let dc = dCells; dc >= minD; dc--) {
     dCells = dc;
-    for (let wc = wCells; wc >= 1; wc--) {
+    for (let wc = Math.min(wCells, dc); wc >= 1; wc--) {
+      dCells = wc;
       const ex = alongX ? wc * ZCELL : dCells * ZCELL;
       const ez = alongX ? dCells * ZCELL : wc * ZCELL;
       if (!zoneCellFree(cx, cz, ex, ez)) continue;
@@ -4955,8 +4960,9 @@ function attemptGrowth() {
         }
       }
       if (!allZoned) continue;
-      const bw = Math.max(4.2, wc * ZCELL - 1.6);
-      const bd = Math.max(4.2, dCells * ZCELL - 1.6);
+      // the building fills its square plot edge to edge (only a hair of clearance)
+      const bw = Math.max(4.2, wc * ZCELL - 0.3);
+      const bd = Math.max(4.2, dCells * ZCELL - 0.3);
       const spec = pickSpec(type, bw, bd, (i * 31 + k * 17 + ZSTATS.buildings * 7.13));
       const tint = zoneTint(type, i * 3.7 + k * 1.3 + ZSTATS.buildings * 0.61);
       // the rotated footprint must still clear the carriageway; if it cannot, snap to the axis
@@ -5367,7 +5373,7 @@ function startConstruction(spec, x, z, rot, tint, type, wc, dCells, alongX) {
   scene.add(grp);
 
   // foundation slab + stub columns
-  const slab = new THREE.Mesh(new THREE.BoxGeometry(ex * 0.94, 0.3, ez * 0.94), matFresh);
+  const slab = new THREE.Mesh(new THREE.BoxGeometry(ex * 0.99, 0.3, ez * 0.99), matFresh);
   slab.position.y = 0.15;
   slab.receiveShadow = true;
   grp.add(slab);
@@ -5391,7 +5397,7 @@ function startConstruction(spec, x, z, rot, tint, type, wc, dCells, alongX) {
   const nFl = Math.max(2, Math.min(16, Math.round(H / 3.3)));
   const slabs = [];
   for (let fi = 1; fi <= nFl; fi++) {
-    const slab = new THREE.Mesh(new THREE.BoxGeometry(ex * 0.9, 0.2, ez * 0.9), matSlab);
+    const slab = new THREE.Mesh(new THREE.BoxGeometry(ex * 0.97, 0.2, ez * 0.97), matSlab);
     slab.position.y = (H / nFl) * fi;
     slab.castShadow = true;
     slab.visible = false;
@@ -5405,7 +5411,7 @@ function startConstruction(spec, x, z, rot, tint, type, wc, dCells, alongX) {
   shellTex.colorSpace = THREE.SRGBColorSpace;
   shellTex.repeat.set(2, 1);
   const shellMat = new THREE.MeshStandardMaterial({ map: shellTex, color: 0xd9d4ca, roughness: 0.92, metalness: 0.02 });
-  const shell = new THREE.Mesh(new THREE.BoxGeometry(ex * 0.86, 1, ez * 0.86), shellMat);
+  const shell = new THREE.Mesh(new THREE.BoxGeometry(ex * 0.98, 1, ez * 0.98), shellMat);
   shell.position.y = 0.3;
   shell.scale.y = 0.01;
   shell.castShadow = true;
@@ -5415,7 +5421,7 @@ function startConstruction(spec, x, z, rot, tint, type, wc, dCells, alongX) {
 
   // facade skin appears after the walls, then the roof details
   const facadeMat = new THREE.MeshStandardMaterial({ color: 0x8fa7b8, roughness: 0.42, metalness: 0.18 });
-  const facade = new THREE.Mesh(new THREE.BoxGeometry(ex * 0.88, 1, ez * 0.88), facadeMat);
+  const facade = new THREE.Mesh(new THREE.BoxGeometry(ex * 0.96, 1, ez * 0.96), facadeMat);
   facade.position.y = 0.3;
   facade.scale.y = 0.01;
   facade.visible = false;
@@ -5424,7 +5430,7 @@ function startConstruction(spec, x, z, rot, tint, type, wc, dCells, alongX) {
 
   const details = new THREE.Group();
   const par = 0.34;
-  for (const [bw, bd, bx, bz] of [[ex * 0.88, par, 0, ez * 0.44], [ex * 0.88, par, 0, -ez * 0.44], [par, ez * 0.88, ex * 0.44, 0], [par, ez * 0.88, -ex * 0.44, 0]]) {
+  for (const [bw, bd, bx, bz] of [[ex * 0.96, par, 0, ez * 0.48], [ex * 0.96, par, 0, -ez * 0.48], [par, ez * 0.96, ex * 0.48, 0], [par, ez * 0.96, -ex * 0.48, 0]]) {
     const b = new THREE.Mesh(new THREE.BoxGeometry(bw, 0.9, bd), matFresh);
     b.position.set(bx, H + 0.45, bz);
     b.castShadow = true;
@@ -6279,7 +6285,7 @@ function updateHud(now) {
   hudState.tris = info.triangles;
   hudState.calls = info.calls;
   hudEl.textContent = 'FPS ' + String(hudState.fps).padStart(3, ' ') + '  ·  ' + hudState.ms.toFixed(1) + ' ms\n'
-    + (hudState.tris / 1000).toFixed(0) + 'k tris  ·  ' + hudState.calls + ' calls  ·  ' + quality + '  ·  v78' + (placedItems.length ? '·' + placedItems.length : '');
+    + (hudState.tris / 1000).toFixed(0) + 'k tris  ·  ' + hudState.calls + ' calls  ·  ' + quality + '  ·  v79' + (placedItems.length ? '·' + placedItems.length : '');
   hudEl.className = hudState.fps < 30 ? 'warn' : '';
 }
 const STARTED_AT = performance.now();
