@@ -33,9 +33,33 @@
   #err { position:fixed; inset:auto 10px 10px 10px; z-index:20; display:none; padding:10px 12px;
     background:#3a1116; color:#ffd7d7; font-size:11px; border-radius:8px; white-space:pre-wrap;
     max-height:40%; overflow:auto; }
+
+  #rotate { position:fixed; inset:0; z-index:60; display:none; background:#0b1116; color:#eaf2f6;
+    align-items:center; justify-content:center; flex-direction:column; gap:16px; font:700 16px system-ui,sans-serif;
+    direction:rtl; text-align:center; padding:24px; }
+  #rotate svg { width:74px; height:74px; animation:rot 2.2s ease-in-out infinite; }
+  @keyframes rot { 0%,35% { transform:rotate(0deg); } 60%,100% { transform:rotate(-90deg); } }
+  @media (orientation: portrait) { #rotate { display:flex; } }
+  @media (orientation: landscape) {
+    #catbar { left:auto; right:0; top:0; bottom:0; width:80px; flex-direction:column; align-items:stretch;
+      padding:8px 6px; overflow-y:auto; overflow-x:hidden; border-radius:14px 0 0 14px; }
+    #catbar button { width:100%; font-size:10px; padding:9px 2px; }
+    #items { left:auto; right:90px; bottom:66px; justify-content:flex-end; max-width:56vw; }
+    #stats { left:90px; top:50%; }
+    #hint { display:none; }
+    #hud { font-size:10px; left:auto; right:96px; }
+    #pop { bottom:8px; left:8px; }
+  }
 </style>
 </head>
 <body>
+<div id="rotate">
+  <svg viewBox="0 0 24 24" fill="none" stroke="#8ecbff" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+    <rect x="7" y="2.5" width="10" height="19" rx="2"></rect><path d="M10.5 5.2h3"></path><path d="M2 12a10 10 0 0 0 3 7"></path><path d="M2 19v-3.5H5.5"></path>
+  </svg>
+  <div>لف الموبايل بالعرض</div>
+  <div style="font:400 13px system-ui;opacity:.7">الشاشة مصممة للوضع الأفقي</div>
+</div>
 <div id="app"></div>
 <div id="hud">starting…</div>
 <div id="hint">drag to orbit · pinch to zoom</div>
@@ -174,6 +198,25 @@ scene.add(hemi);
 
 scene.fog = new THREE.FogExp2(0xdcc8a4, 0.0011);
 scene.background = new THREE.Color(0xdcc8a4); // never show a black canvas edge
+
+// landscape: ask for fullscreen + lock the orientation on the first touch
+(function () {
+  let done = false;
+  function go() {
+    if (done) return; done = true;
+    const el = document.documentElement;
+    const fs = el.requestFullscreen || el.webkitRequestFullscreen;
+    if (fs) { try { const pr = fs.call(el, { navigationUI: 'hide' }); if (pr && pr.catch) pr.catch(() => {}); } catch (e) {} }
+    if (screen.orientation && screen.orientation.lock) { try { const pr = screen.orientation.lock('landscape'); if (pr && pr.catch) pr.catch(() => {}); } catch (e) {} }
+    const r = document.getElementById('rotate');
+    if (r && window.matchMedia('(orientation: portrait)').matches) {
+      r.style.display = 'flex';
+      r.addEventListener('click', () => { r.style.display = 'none'; }, { once: true });
+    }
+  }
+  window.addEventListener('pointerdown', go, { once: true, capture: true });
+  window.addEventListener('touchend', go, { once: true, capture: true });
+})();
 
 // ---------------------------------------------------------------- textures
 const loader = new THREE.TextureLoader();
@@ -3264,7 +3307,7 @@ function updateHud(now) {
   hudState.tris = info.triangles;
   hudState.calls = info.calls;
   hudEl.textContent = 'FPS ' + String(hudState.fps).padStart(3, ' ') + '  ·  ' + hudState.ms.toFixed(1) + ' ms\n'
-    + (hudState.tris / 1000).toFixed(0) + 'k tris  ·  ' + hudState.calls + ' calls  ·  ' + quality + '  ·  v23' + (placedItems.length ? '·' + placedItems.length : '');
+    + (hudState.tris / 1000).toFixed(0) + 'k tris  ·  ' + hudState.calls + ' calls  ·  ' + quality + '  ·  v24' + (placedItems.length ? '·' + placedItems.length : '');
   hudEl.className = hudState.fps < 30 ? 'warn' : '';
 }
 function adaptQuality() {
