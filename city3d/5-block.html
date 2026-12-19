@@ -71,7 +71,7 @@
 <div id="app"></div>
 <div id="hud">starting…</div>
 <div id="loading"><div id="loadstate"></div><div>building city block…</div><div class="bar"><i></i></div></div>
-<div id="ver">v49</div>
+<div id="ver">v50</div>
 <div id="err"></div>
 <script type="importmap">
 { "imports": {
@@ -1401,14 +1401,36 @@ function groundAt(clientX, clientY, out) {
   ndc.x = ((clientX - r.left) / r.width) * 2 - 1;
   ndc.y = -((clientY - r.top) / r.height) * 2 + 1;
   raycaster.setFromCamera(ndc, camera);
-  return raycaster.ray.intersectPlane(groundPlane, out);
+  const o = raycaster.ray.origin, d = raycaster.ray.direction;
+  // walk the ray and stop where it sinks under the real terrain, then bisect.
+  // intersecting a flat y=0 plane put the marker metres away from the finger on hills.
+  const th = (typeof terrainHeight === 'function') ? terrainHeight : () => 0;
+  let tPrev = 0, prev = o.y - th(o.x, o.z), hit = -1;
+  let step = 1.5;
+  for (let t = step; t < 2400; t += step) {
+    const x = o.x + d.x * t, y = o.y + d.y * t, z = o.z + d.z * t;
+    const diff = y - th(x, z);
+    if (diff <= 0 && prev > 0) { hit = t; break; }
+    prev = diff; tPrev = t;
+    if (t > 120) step = 3;
+    if (t > 400) step = 10;
+  }
+  if (hit < 0) return raycaster.ray.intersectPlane(groundPlane, out);
+  let a = tPrev, b = hit;
+  for (let i = 0; i < 14; i++) {
+    const m = (a + b) / 2;
+    const x = o.x + d.x * m, y = o.y + d.y * m, z = o.z + d.z * m;
+    if (y - th(x, z) > 0) a = m; else b = m;
+  }
+  const tf = (a + b) / 2;
+  out.set(Math.round(o.x + d.x * tf), 0, Math.round(o.z + d.z * tf));
+  out.y = th(out.x, out.z);
+  return true;
 }
 // capture phase: while painting roads, keep OrbitControls out of the gesture
 canvasEl.addEventListener('pointerdown', (e) => {
   if (tool !== 'road' || window.__roadV2) return;
-  e.stopPropagation();
   e.preventDefault();
-  controls.enabled = false;
   painting = true;
   if (groundAt(e.clientX, e.clientY, hitPoint)) {
     addRoadTile(Math.round(hitPoint.x / TILE), Math.round(hitPoint.z / TILE));
@@ -1446,8 +1468,8 @@ canvasEl.addEventListener('pointermove', (e) => {
   if (!painting) return;
   addRoadTile(Math.round(hitPoint.x / TILE), Math.round(hitPoint.z / TILE));
 });
-canvasEl.addEventListener('pointerup', () => { painting = false; controls.enabled = true; });
-canvasEl.addEventListener('pointercancel', () => { painting = false; controls.enabled = true; });
+canvasEl.addEventListener('pointerup', () => { painting = false; });
+canvasEl.addEventListener('pointercancel', () => { painting = false; });
 canvasEl.addEventListener('pointerup', (e) => {
   if (!downAt) return;
   const moved = Math.hypot(e.clientX - downAt.x, e.clientY - downAt.y);
@@ -1600,7 +1622,6 @@ canvasEl.addEventListener('pointerdown', (e) => {
   if (!buildToolActive()) return;
   e.stopPropagation(); e.preventDefault();
   if (!groundAt(e.clientX, e.clientY, hitPoint)) return;
-  controls.enabled = false;
   window.__pdWhy = 'ground';
   drawState.on = true;
   drawState.x0 = drawState.x1 = Math.round(hitPoint.x);
@@ -1624,7 +1645,6 @@ canvasEl.addEventListener('pointerup', (e) => {
   if (!drawState.on) return;
   e.stopPropagation();
   drawState.on = false;
-  controls.enabled = true;
   sizeHud.style.display = 'none';
   const w = drawState.w, d = drawState.d;
   const cx = (drawState.x0 + drawState.x1) / 2, cz = (drawState.z0 + drawState.z1) / 2;
@@ -3379,6 +3399,7 @@ const endDot = new THREE.Mesh(endDotGeo, markMat);
 for (const m of [startRing, endRing, endDot]) { m.visible = false; m.renderOrder = 4; scene.add(m); }
 window.__markers = { startRing, endRing, endDot };
 let rdStart = null, rdCur = null;
+let snapAlign = false;
 const rdPtrs = new Set();
 let rdDownX = 0, rdDownY = 0, rdMoved = 0;
 function snapPoint(x, z, from) {
@@ -3401,8 +3422,8 @@ function snapPoint(x, z, from) {
       if (Math.hypot(p2[0] - sx, p2[1] - sz) < 6) { sx = p2[0]; sz = p2[1]; }
     }
   }
-  // straight-only: lock the direction to 45 degree steps
-  if (from) {
+  // optional alignment: 45 degree steps, only while «محاذاة» is on
+  if (from && snapAlign) {
     const dx = sx - from.x, dz = sz - from.z;
     const len = Math.hypot(dx, dz);
     if (len > 1.5) {
@@ -3473,6 +3494,7 @@ function buildRoadUI() {
   };
   el.appendChild(chip('مستقيم', roadMode === 'straight', () => { roadMode = 'straight'; }));
   el.appendChild(chip('منحنى', roadMode === 'curve', () => { roadMode = 'curve'; }));
+  el.appendChild(chip('محاذاة', snapAlign, () => { snapAlign = !snapAlign; }));
   const sep = document.createElement('span');
   sep.style.cssText = 'width:1px;height:20px;background:rgba(255,255,255,.18);margin:0 2px;';
   el.appendChild(sep);
@@ -3495,6 +3517,7 @@ function buildRoadUIRefresh() {
   };
   roadUI.appendChild(chip('مستقيم', roadMode === 'straight', () => { roadMode = 'straight'; }));
   roadUI.appendChild(chip('منحنى', roadMode === 'curve', () => { roadMode = 'curve'; }));
+  roadUI.appendChild(chip('محاذاة', snapAlign, () => { snapAlign = !snapAlign; }));
   const sep = document.createElement('span');
   sep.style.cssText = 'width:1px;height:18px;background:rgba(255,255,255,.18);margin:0 1px;';
   roadUI.appendChild(sep);
@@ -3512,6 +3535,8 @@ setInterval(() => {
 }, 400);
 window.__roadMode = (m) => { roadMode = m; buildRoadUIRefresh(); };
 window.__roadW = (w) => { roadW = w; buildRoadUIRefresh(); };
+window.__snapAlign = (v) => { snapAlign = !!v; buildRoadUIRefresh(); return snapAlign; };
+window.__rd = () => ({ start: rdStart && { x: rdStart.x, z: rdStart.z }, cur: rdCur && { x: rdCur.x, z: rdCur.z }, align: snapAlign });
 function cancelRoad() {
   (window.__tapLog = window.__tapLog || []).push('cancel');
   rdStart = null; rdCur = null;
@@ -3579,7 +3604,7 @@ canvas2.addEventListener('pointerdown', (e) => {
   if (tool !== 'road') return;
   rdPtrs.add(e.pointerId);
   if (rdPtrs.size > 1) return;
-  e.stopPropagation(); e.preventDefault();
+  e.preventDefault();
   rdDownX = e.clientX; rdDownY = e.clientY; rdMoved = 0;
   if (!groundAt(e.clientX, e.clientY, hitPoint)) return;
   rdCur = snapPoint(hitPoint.x, hitPoint.z, rdStart);
@@ -3918,7 +3943,10 @@ setInterval(() => {
 // ---- camera: pan is locked while a build/road tool is active, clamped to the map
 setInterval(() => {
   try {
-    controls.enablePan = !tool;
+    controls.enablePan = true;
+    controls.enableRotate = true;
+    // one finger belongs to the tool while it is open; two fingers still zoom and pan
+    controls.touches.ONE = tool ? undefined : THREE.TOUCH.PAN;
     const R = (typeof WORLD_R !== 'undefined' ? WORLD_R : 420);
     controls.target.x = Math.max(-R, Math.min(R, controls.target.x));
     controls.target.z = Math.max(-R, Math.min(R, controls.target.z));
@@ -4562,6 +4590,42 @@ window.__zones = {
   }, 2600);
 })();
 
+// ---------------------------------------------------------------- test harness (?pick=1): finger -> ground round trip + free-angle road
+(function () {
+  const q = new URLSearchParams(location.search);
+  if (!q.get('pick')) return;
+  setTimeout(() => {
+    const out = [];
+    try {
+      const W = window.innerWidth, H = window.innerHeight;
+      let maxErr = 0;
+      for (const [sx, sy] of [[W * 0.35, H * 0.55], [W * 0.62, H * 0.45], [W * 0.5, H * 0.78]]) {
+        const p = new THREE.Vector3();
+        if (!groundAt(sx, sy, p)) { out.push('noHit'); continue; }
+        const v = p.clone().project(camera);
+        const rx = (v.x * 0.5 + 0.5) * W, ry = (-v.y * 0.5 + 0.5) * H;
+        maxErr = Math.max(maxErr, Math.hypot(rx - sx, ry - sy));
+      }
+      out.push('roundtripErr=' + maxErr.toFixed(1) + 'px');
+      if (window.__snapAlign) window.__snapAlign(false);
+      if (window.__roadMode) window.__roadMode('straight');
+      if (typeof enterBuild === 'function') enterBuild('road');
+      const cv = renderer.domElement;
+      const ev = (t, x, y) => new PointerEvent(t, { clientX: x, clientY: y, bubbles: true, cancelable: true, pointerId: 7, isPrimary: true, pointerType: 'touch' });
+      const ax = W * 0.30, ay = H * 0.62, bx = W * 0.63, by = H * 0.47;
+      cv.dispatchEvent(ev('pointerdown', ax, ay)); cv.dispatchEvent(ev('pointerup', ax, ay));
+      const p1 = new THREE.Vector3(); groundAt(ax, ay, p1);
+      cv.dispatchEvent(ev('pointerdown', bx, by)); cv.dispatchEvent(ev('pointerup', bx, by));
+      const p2 = new THREE.Vector3(); groundAt(bx, by, p2);
+      const last = ROADS[ROADS.length - 1];
+      const want = Math.atan2(p2.x - p1.x, p2.z - p1.z) * 180 / Math.PI;
+      const got = last ? Math.atan2(last.x2 - last.x1, last.z2 - last.z1) * 180 / Math.PI : NaN;
+      out.push('roads=' + ROADS.length + ' want=' + want.toFixed(1) + ' got=' + got.toFixed(1) + ' diff=' + Math.abs(want - got).toFixed(2));
+      document.title = 'PICK ' + out.join(' | ');
+    } catch (e) { document.title = 'PICK ERROR ' + e.message; }
+  }, 2600);
+})();
+
 // ---------------------------------------------------------------- controls
 const qLock = new URLSearchParams(location.search).get('q');
 const controls = new OrbitControls(camera, renderer.domElement);
@@ -4571,13 +4635,13 @@ controls.dampingFactor = 0.075;
 controls.enablePan = true;
 controls.screenSpacePanning = false;
 controls.panSpeed = 1.0;
-controls.minDistance = 4;
+controls.minDistance = 20;
 controls.maxDistance = 600;
 controls.minPolarAngle = 0.06;
-controls.maxPolarAngle = Math.PI * 0.495;
+controls.maxPolarAngle = Math.PI * 0.47;
 controls.rotateSpeed = 0.62;
 controls.zoomSpeed = 1.05;
-controls.touches = { ONE: THREE.TOUCH.PAN, TWO: THREE.TOUCH.DOLLY_ROTATE };
+controls.touches = { ONE: THREE.TOUCH.PAN, TWO: THREE.TOUCH.DOLLY_PAN };
 controls.update();
 if (new URLSearchParams(location.search).get('top')) {
   camera.position.set(0.5, 150, 0.6); controls.target.set(0, 0, 0); controls.update();
@@ -4609,7 +4673,7 @@ function updateHud(now) {
   hudState.tris = info.triangles;
   hudState.calls = info.calls;
   hudEl.textContent = 'FPS ' + String(hudState.fps).padStart(3, ' ') + '  ·  ' + hudState.ms.toFixed(1) + ' ms\n'
-    + (hudState.tris / 1000).toFixed(0) + 'k tris  ·  ' + hudState.calls + ' calls  ·  ' + quality + '  ·  v49' + (placedItems.length ? '·' + placedItems.length : '');
+    + (hudState.tris / 1000).toFixed(0) + 'k tris  ·  ' + hudState.calls + ' calls  ·  ' + quality + '  ·  v50' + (placedItems.length ? '·' + placedItems.length : '');
   hudEl.className = hudState.fps < 30 ? 'warn' : '';
 }
 function adaptQuality() {
