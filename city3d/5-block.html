@@ -71,7 +71,7 @@
 <div id="app"></div>
 <div id="hud">starting…</div>
 <div id="loading"><div id="loadstate"></div><div>building city block…</div><div class="bar"><i></i></div></div>
-<div id="ver">v53</div>
+<div id="ver">v55</div>
 <div id="err"></div>
 <script type="importmap">
 { "imports": {
@@ -4551,7 +4551,8 @@ function attemptGrowth() {
       const bd = Math.max(4.2, dCells * ZCELL - 1.6);
       const spec = pickSpec(type, bw, bd, (i * 31 + k * 17 + ZSTATS.buildings * 7.13));
       const tint = zoneTint(type, i * 3.7 + k * 1.3 + ZSTATS.buildings * 0.61);
-      startConstruction(spec, cx, cz, rot, tint, type, wc, dCells, alongX);
+      const started = startConstruction(spec, cx, cz, rot, tint, type, wc, dCells, alongX);
+      if (!started) break;   // no crane free: leave the cells zoned for the next tick
       // the plot belongs to the building now: clear the cells it covers
       for (let a = 0; a < wc; a++) {
         for (let b = 0; b < dCells; b++) {
@@ -4908,7 +4909,7 @@ window.__card = { at: buildingAt, show: showBuildingCard };
 
 // ---------------------------------------------------------------- construction sites: foundation, scaffold, crane, progress
 const SITES = [];
-const SITE_MAX = 3;
+const SITE_MAX = 5;
 const matScaffold = new THREE.MeshStandardMaterial({ color: 0xb08a52, roughness: 0.9, metalness: 0.05 });
 const matSteel = new THREE.MeshStandardMaterial({ color: 0xd8d2c4, roughness: 0.55, metalness: 0.6 });
 const matBarrier = new THREE.MeshStandardMaterial({ color: 0xe2703a, roughness: 0.85 });
@@ -5214,7 +5215,7 @@ function updateHud(now) {
   hudState.tris = info.triangles;
   hudState.calls = info.calls;
   hudEl.textContent = 'FPS ' + String(hudState.fps).padStart(3, ' ') + '  ·  ' + hudState.ms.toFixed(1) + ' ms\n'
-    + (hudState.tris / 1000).toFixed(0) + 'k tris  ·  ' + hudState.calls + ' calls  ·  ' + quality + '  ·  v53' + (placedItems.length ? '·' + placedItems.length : '');
+    + (hudState.tris / 1000).toFixed(0) + 'k tris  ·  ' + hudState.calls + ' calls  ·  ' + quality + '  ·  v55' + (placedItems.length ? '·' + placedItems.length : '');
   hudEl.className = hudState.fps < 30 ? 'warn' : '';
 }
 function adaptQuality() {
