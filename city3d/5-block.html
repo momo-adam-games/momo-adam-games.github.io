@@ -1140,10 +1140,11 @@ function place(kind, x, z) {
   let obj;
   if (kind === 'tree') { obj = treeGroup(); }
   else { const pool = KEYS[kind]; placedKey = pool[Math.floor(Math.random() * pool.length)]; obj = buildingGroup(placedKey); }
-  obj.position.set(x, 0.02, z);
+  const gy = typeof terrainHeight === 'function' ? terrainHeight(x, z) : 0;
+  obj.position.set(x, gy + 0.02, z);
   obj.rotation.y = z > 0 ? Math.PI : 0;
   obj.scale.set(1, 0.02, 1);
-  obj.userData = { born: performance.now(), kind, cost, x, z, key: kind === 'tree' ? 'tree' : placedKey };
+  obj.userData = { born: performance.now(), kind, cost, x, z, gy, key: kind === 'tree' ? 'tree' : placedKey };
   scene.add(obj);
   placedItems.push(obj);
   occupied.push({ x, z, r: kind === 'tree' ? 2.2 : 7 });
@@ -1211,6 +1212,17 @@ function ghostAt(id, x, z, ok) {
   ghostWire.scale.set(g.w + 0.1, g.h + 0.1, g.d + 0.1);
   ghostMat.color.setHex(ok ? 0x6ef2a0 : 0xff6a55);
   ghostEdge.color.setHex(ok ? 0x9dffc4 : 0xff9d86);
+}
+function roadClear(x, z, m) {
+  if (typeof ROADS === 'undefined') return true;
+  for (const r of ROADS) if (distToSeg(x, z, r) < ROAD_W2 / 2 + 1.0 + m) return false;
+  return true;
+}
+function roadDist(x, z) {
+  let d = 1e9;
+  if (typeof ROADS === 'undefined') return d;
+  for (const r of ROADS) d = Math.min(d, distToSeg(x, z, r));
+  return d;
 }
 function spotFree(x, z, r) {
   for (const o of occupied) if (Math.hypot(o.x - x, o.z - z) < o.r + r) return false;
@@ -1289,6 +1301,7 @@ canvasEl.addEventListener('pointerup', (e) => {
   const z = Math.round(hitPoint.z / 2) * 2;
   if (Math.abs(x) > 150 || Math.abs(z) > 150) return;
   const it = typeof ALL_ITEMS !== 'undefined' ? ALL_ITEMS[tool] : null;
+  if (!roadClear(x, z, 2)) { toast('مش هنا — على الأسفلت'); return; }
   if (it) {
     if (POP.residents < it.unlock) { toast('محتاج ' + it.unlock + ' ساكن الأول'); return; }
     if (money < it.cost) { toast('مش معاك فلوس كفاية'); return; }
@@ -1305,8 +1318,12 @@ canvasEl.addEventListener('pointermove', (e) => {
   if (!groundAt(e.clientX, e.clientY, hitPoint)) return;
   const x = Math.round(hitPoint.x / 2) * 2, z = Math.round(hitPoint.z / 2) * 2;
   const it = typeof ALL_ITEMS !== 'undefined' ? ALL_ITEMS[tool] : null;
-  const ok = (!it || (POP.residents >= it.unlock && money >= it.cost)) && spotFree(x, z, 5);
-  ghostAt(tool, x, z, ok);
+  const moneyOk = !it || (POP.residents >= it.unlock && money >= it.cost);
+  const clear = roadClear(x, z, 2);
+  const near = roadDist(x, z) <= 10 + ROAD_W2 / 2;
+  ghostAt(tool, x, z, moneyOk && clear && near);
+  if (!clear) { ghostMat.color.setHex(0xff6a55); ghostEdge.color.setHex(0xff9d86); toast('مش هنا — على الأسفلت'); }
+  else if (!near) { ghostMat.color.setHex(0xffd166); ghostEdge.color.setHex(0xffe08a); }
 }, true);
 canvasEl.addEventListener('pointerleave', () => { ghost.visible = false; });
 
@@ -1768,7 +1785,7 @@ function updateDynamic(dt) {
     if (age < 1) {
       const e = 1 - Math.pow(1 - Math.min(age, 1), 3);
       o.scale.y = 0.02 + e * 0.98;
-      o.position.y = 0.02;
+      o.position.y = (o.userData.gy || 0) + 0.02;
     } else if (o.scale.y !== 1) {
       o.scale.y = 1;
     }
@@ -2238,10 +2255,11 @@ function placeAny(kind, x, z) {
   if (!window.__noUnlock && POP.residents < item.unlock) return null;
   if (money < item.cost) { moneyCard.classList.add('low'); setTimeout(() => moneyCard.classList.toggle('low', money < 400), 450); return null; }
   const obj = catalogModel(item);
-  obj.position.set(x, 0.02, z);
+  const gy = typeof terrainHeight === 'function' ? terrainHeight(x, z) : 0;
+  obj.position.set(x, gy + 0.02, z);
   obj.rotation.y = z > 0 ? Math.PI : 0;
   obj.scale.set(1, 0.02, 1);
-  obj.userData = { born: performance.now(), kind: 'cat', cat: item.cat, item: item.id, cost: item.cost, x, z, key: 'tree' === item.id ? 'tree' : 'cat' };
+  obj.userData = { born: performance.now(), kind: 'cat', cat: item.cat, item: item.id, cost: item.cost, x, z, gy, key: 'tree' === item.id ? 'tree' : 'cat' };
   scene.add(obj);
   placedItems.push(obj);
   occupied.push({ x, z, r: Math.max(5, item.radius ? 6 : 6) });
@@ -2379,7 +2397,7 @@ const ROAD_W2 = 8;
 const SEG_COST = 12;          // per metre
 const ROADS = [];
 const roadAsphalt = new THREE.MeshStandardMaterial({ map: M.asphalt.map, normalMap: M.asphalt.normalMap, roughnessMap: M.asphalt.roughnessMap, roughness: 1, metalness: 0, color: 0x6f767c });
-const walkMat2 = new THREE.MeshStandardMaterial({ color: 0xb9b3a6, roughness: 0.95, metalness: 0 });
+const walkMat2 = new THREE.MeshStandardMaterial({ color: 0xb6b1a6, roughness: 0.93, metalness: 0 });
 const lineMat = new THREE.MeshBasicMaterial({ color: 0xf2f2ee });
 const unitPlane = new THREE.PlaneGeometry(1, 1);
 unitPlane.rotateX(-Math.PI / 2);
@@ -2407,6 +2425,7 @@ function hull2(pts) {
 }
 const junctionMat = new THREE.MeshStandardMaterial({ map: M.asphalt.map, normalMap: M.asphalt.normalMap, roughnessMap: M.asphalt.roughnessMap, roughness: 1, metalness: 0, color: 0x6f767c, side: THREE.DoubleSide });
 let junctionMesh3 = null;
+let filletMesh = null;
 function rebuildRoads() {
   let si = 0, wi = 0, di = 0;
   const HW = ROAD_W2 / 2;
@@ -2434,10 +2453,12 @@ function rebuildRoads() {
       if (endA && endB) continue;            // a shared endpoint, handled by the endpoint pass
       const m = (HW + 0.5) / Math.max(0.4, sin);
       const members = [];
+      // the road that passes through keeps its asphalt continuous; only its sidewalks break
       if (!endA) { cuts[i].push({ d: da, m }); members.push({ i, d: da, m }); }
       if (!endB) { cuts[j].push({ d: db, m }); members.push({ i: j, d: db, m }); }
-      if (endA) members.push({ i, d: da, m: 0 });
-      if (endB) members.push({ i: j, d: db, m: 0 });
+      // the road that ENDS here is pulled back to the other road's edge, sidewalks included
+      if (endA) { cuts[i].push({ d: da, m }); members.push({ i, d: da, m }); }
+      if (endB) { cuts[j].push({ d: db, m }); members.push({ i: j, d: db, m }); }
       joints.push({ x: A.x1 + rx * tc, z: A.z1 + rz * tc, members });
     }
   }
@@ -2504,7 +2525,7 @@ function rebuildRoads() {
     const ux = dx / len, uz = dz / len;
     const ang = Math.atan2(dx, dz);
     const put = (from, to, width, y, off, mesh, idx) => {
-      from = Math.max(0, from - 0.55); to = Math.min(len, to + 0.55);
+      from = from - 0.55; to = to + 0.55;
       const L = to - from;
       if (L < 0.5) return idx;
       const mid = from + L / 2;
@@ -2515,11 +2536,24 @@ function rebuildRoads() {
       mesh.setMatrixAt(idx, dummy.matrix);
       return idx + 1;
     };
-    const [a0, a1] = range(i, -99, len);
+    const [a0, a1] = [0, len];
     si = put(a0, a1, ROAD_W2, 0.06 + ((i * 7) % 23) * 0.0007, 0, segMesh, si);
     const [w0, w1] = range(i, SOFF + 1.1, len);
     wi = put(w0, w1, 1.7, 0.11 + ((i * 7) % 23) * 0.0007, SOFF, walkMesh2, wi);
     wi = put(w0, w1, 1.7, 0.11 + ((i * 7) % 23) * 0.0007, -SOFF, walkMesh2, wi);
+    // thin white edge lines just inside the kerb
+    for (const sgn of [-1, 1]) {
+      const [e0, e1] = range(i, HW + 1.2, len);
+      const EL = e1 - e0;
+      if (EL > 2) {
+        const mid2 = e0 + EL / 2;
+        dummy.position.set(r.x1 + ux * mid2 + Math.cos(ang) * (sgn * (HW - 0.45)), 0.075, r.z1 + uz * mid2 - Math.sin(ang) * (sgn * (HW - 0.45)));
+        dummy.rotation.set(0, ang, 0);
+        dummy.scale.set(0.12, 1, EL);
+        dummy.updateMatrix();
+        dashMesh2.setMatrixAt(di++, dummy.matrix);
+      }
+    }
     const [d0, d1] = range(i, HW + 1.2, len);
     const L = d1 - d0;
     const n = Math.max(0, Math.floor(L / 6.5));
@@ -2535,6 +2569,39 @@ function rebuildRoads() {
   if (new URLSearchParams(location.search).get('dbg')) {
     document.title = 'DBG ' + JSON.stringify({ segs: si, walks: wi, dashes: di, joints: joints.length,
       cuts: cuts.map((c) => c.map((x) => Math.round(x.d) + '/' + Math.round(x.m))) });
+  }
+  // rounded sidewalk corners at every junction: a ring sector between each pair of roads
+  const fil = [];
+  for (const jn of joints) {
+    if (!jn.members || jn.members.length < 2) continue;
+    const info = jn.members.map((mb) => {
+      const r = ROADS[mb.i], L = lenOf(r);
+      const away = mb.d <= L / 2 ? 1 : -1;
+      const ux = ((r.x2 - r.x1) / L) * away, uz = ((r.z2 - r.z1) / L) * away;
+      return { a: Math.atan2(uz, ux), d: Math.atan2(HW + 0.85, Math.max(2.5, mb.m)) };
+    });
+    for (let p = 0; p < info.length; p++) {
+      for (let q = p + 1; q < info.length; q++) {
+        let a1 = info[p].a + info[p].d, a2 = info[q].a - info[q].d;
+        let g = ((a2 - a1) % (Math.PI * 2) + Math.PI * 2) % (Math.PI * 2);
+        if (g > Math.PI) { const t = a1; a1 = a2; a2 = t; g = Math.PI * 2 - g; }
+        if (g < 0.08 || g > Math.PI * 0.95) continue;
+        const geo = new THREE.RingGeometry(HW, HW + 1.7, 10, 1, -a2, g);
+        geo.rotateX(-Math.PI / 2);
+        geo.translate(jn.x, 0.115, jn.z);
+        fil.push(geo);
+      }
+    }
+  }
+  if (filletMesh) { scene.remove(filletMesh); filletMesh.geometry.dispose(); filletMesh = null; }
+  if (fil.length) {
+    const mg = mergeGeometries(fil, false);
+    fil.forEach((g) => g.dispose());
+    if (mg) {
+      filletMesh = new THREE.Mesh(mg, walkMat2);
+      filletMesh.receiveShadow = true;
+      scene.add(filletMesh);
+    }
   }
   segMesh.count = si; walkMesh2.count = wi; dashMesh2.count = di;
   segMesh.instanceMatrix.needsUpdate = true; walkMesh2.instanceMatrix.needsUpdate = true;
@@ -2750,7 +2817,7 @@ function updateHud(now) {
   hudState.tris = info.triangles;
   hudState.calls = info.calls;
   hudEl.textContent = 'FPS ' + String(hudState.fps).padStart(3, ' ') + '  ·  ' + hudState.ms.toFixed(1) + ' ms\n'
-    + (hudState.tris / 1000).toFixed(0) + 'k tris  ·  ' + hudState.calls + ' calls  ·  ' + quality + '  ·  v15' + (placedItems.length ? '·' + placedItems.length : '');
+    + (hudState.tris / 1000).toFixed(0) + 'k tris  ·  ' + hudState.calls + ' calls  ·  ' + quality + '  ·  v16' + (placedItems.length ? '·' + placedItems.length : '');
   hudEl.className = hudState.fps < 30 ? 'warn' : '';
 }
 function adaptQuality() {
