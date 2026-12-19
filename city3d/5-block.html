@@ -99,7 +99,7 @@
 </script>
 <div id="hud">starting…</div>
 <div id="loading"><div id="loadstate"></div><div>building city block…</div><div class="bar"><i></i></div></div>
-<div id="ver">v66</div>
+<div id="ver">v68</div>
 <div id="err"></div>
 <script type="importmap">
 { "imports": {
@@ -645,7 +645,7 @@ function makeBuilding(spec) {
   const H = cat === 'shop' ? gh + (floors - 1) * fh : floors * fh;
   const cut = spec.shape === 'setback' ? Math.max(2, Math.round(floors * 0.72)) : floors;
 
-  box(g.concrete, w + 0.45, 0.55, d + 0.45, 0, 0.27, 0, { uv: 2 });
+  box(g.concrete, w + 0.9, 0.6, d + 0.9, 0, 0.3, 0, { uv: 2 });
 
   if (cat === 'shop') {
     // ---- ground floor: storefront
@@ -709,6 +709,8 @@ function makeBuilding(spec) {
         box(g.metal, 0.09, 1.7, 0.16, cx + 0.9, y0 + 1.95, fd / 2 + 0.04, { uv: 1 });
         box(g.glass, 1.5, 1.5, 0.12, cx, y0 + 1.9, -fd / 2 - 0.02);
         if (spec.balconies && c % 2 === 0) {
+          // recessed slab first, then the balcony sitting inside it
+          box(g.concrete, 2.7, 0.22, 0.5, cx, y0 + 0.98, fd / 2 - 0.16, { uv: 2 });
           addBalcony(g, 2.4, cx, y0 + 1.05, fd / 2, 1.15);
           if ((i + c) % 3 === 0) {
             box(g.metal, 2.1, 0.03, 0.03, cx, y0 + 2.05, fd / 2 + 1.0, { uv: 1 });
@@ -727,6 +729,11 @@ function makeBuilding(spec) {
     box(g.metal, 1.3, 2.3, 0.1, w / 2 - 1.5, 1.15, d / 2 + 0.04, { uv: 1 });
     const tw = w * (cut < floors ? 0.76 : 1), td = d * (cut < floors ? 0.76 : 1);
     box(g.concrete, tw + 0.5, 0.3, td + 0.5, 0, H + 0.15, 0, { uv: 2 });
+    // roof parapet: a low wall around the slab instead of a bare edge
+    box(g.concrete, tw + 0.6, 0.7, 0.22, 0, H + 0.65, td / 2 + 0.2, { uv: 2 });
+    box(g.concrete, tw + 0.6, 0.7, 0.22, 0, H + 0.65, -td / 2 - 0.2, { uv: 2 });
+    box(g.concrete, 0.22, 0.7, td + 0.6, tw / 2 + 0.2, H + 0.65, 0, { uv: 2 });
+    box(g.concrete, 0.22, 0.7, td + 0.6, -tw / 2 - 0.2, H + 0.65, 0, { uv: 2 });
     roofKit(g, tw, td, H + 0.3, spec.roof || 'tanks');
     if (spec.shape === 'L') {
       const wingH = H * 0.66;
@@ -4128,7 +4135,8 @@ setInterval(() => {
     // one finger belongs to the tool while it is open; two fingers still zoom and pan
     // one finger pans the camera unless a drawing tool really needs the gesture
     const drawing = (tool === 'road') || (typeof buildToolActive === 'function' && buildToolActive());
-    controls.touches.ONE = drawing ? undefined : THREE.TOUCH.PAN;
+    // one finger orbits the city; two fingers dolly and pan; a drawing tool takes the finger
+    controls.touches.ONE = drawing ? undefined : THREE.TOUCH.ROTATE;
     const R = (typeof WORLD_R !== 'undefined' ? WORLD_R : 420);
     const soft = (v) => {
       if (v > R) return R + (v - R) * 0.15;     // ease into the edge instead of hitting a wall
@@ -5096,21 +5104,43 @@ function startConstruction(spec, x, z, rot, tint, type, wc, dCells, alongX) {
   shell.visible = false;
   grp.add(shell);
 
-  // scaffolding on the street side (+Z local)
+  // scaffolding: corner uprights, a ledger every 2.2 m, diagonal braces and a safety net.
+  // every tube is merged into one geometry, so a whole scaffold costs two draw calls.
   const scaff = new THREE.Group();
-  const sh = Math.min(H, 14);
-  for (let lvl = 0; lvl < Math.ceil(sh / 2.4); lvl++) {
-    const y = 1.2 + lvl * 2.4;
-    const bar = new THREE.Mesh(new THREE.BoxGeometry(ex * 0.96, 0.09, 0.09), matScaffold);
-    bar.position.set(0, y, ez / 2 + 0.45);
-    scaff.add(bar);
+  const sx2 = ex / 2 + 0.9, sz2 = ez / 2 + 0.9;
+  const sh = Math.min(H, 16);
+  const tubes = [];
+  const addTube = (ax, ay, az, bx, by, bz, r) => {
+    const a = new THREE.Vector3(ax, ay, az), b = new THREE.Vector3(bx, by, bz);
+    const dir = new THREE.Vector3().subVectors(b, a);
+    const len = dir.length();
+    if (len < 0.05) return;
+    const g2 = new THREE.CylinderGeometry(r || 0.06, r || 0.06, len, 5, 1, true);
+    const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir.clone().normalize());
+    g2.applyQuaternion(q);
+    g2.translate((a.x + b.x) / 2, (a.y + b.y) / 2, (a.z + b.z) / 2);
+    tubes.push(g2);
+  };
+  for (const px of [-sx2, sx2]) {
+    for (const pz of [-sz2, sz2]) addTube(px, 0, pz, px, sh, pz, 0.075);
   }
-  for (let px = -ex / 2; px <= ex / 2 + 0.01; px += Math.max(2, ex / 4)) {
-    const post = new THREE.Mesh(new THREE.BoxGeometry(0.1, sh, 0.1), matScaffold);
-    post.position.set(px, sh / 2, ez / 2 + 0.45);
-    scaff.add(post);
+  for (let y = 2.2; y < sh; y += 2.2) {
+    for (const pz of [-sz2, sz2]) addTube(-sx2, y, pz, sx2, y, pz);
+    for (const px of [-sx2, sx2]) addTube(px, y, -sz2, px, y, sz2);
+    addTube(-sx2, y, -sz2, sx2, Math.min(sh, y + 2.0), -sz2, 0.05);
+    addTube(sx2, y, sz2, -sx2, Math.min(sh, y + 2.0), sz2, 0.05);
   }
-  scaff.traverse((o) => { if (o.isMesh) o.castShadow = true; });
+  const scaffGeo = mergeGeometries(tubes, false);
+  if (scaffGeo) {
+    const scaffMesh = new THREE.Mesh(scaffGeo, matScaffold);
+    scaffMesh.castShadow = true;
+    scaff.add(scaffMesh);
+  }
+  const netGeo = new THREE.PlaneGeometry(ex * 0.98, sh * 0.95);
+  const netMat = new THREE.MeshBasicMaterial({ color: 0xd8cba8, transparent: true, opacity: 0.13, side: THREE.DoubleSide, depthWrite: false });
+  const net = new THREE.Mesh(netGeo, netMat);
+  net.position.set(0, sh * 0.48, sz2 + 0.02);
+  scaff.add(net);
   grp.add(scaff);
 
   // site barriers on the plot edge
@@ -5191,7 +5221,12 @@ function updateSites(now) {
     if (p >= 1) {
       // finished: swap the site for the real building
       scene.remove(s.grp);
-      s.grp.traverse((o) => { if (o.isMesh) { o.geometry.dispose(); } });
+      s.grp.traverse((o) => {
+        if (o.isMesh) {
+          o.geometry.dispose();
+          if (o.material && o.material !== matScaffold && o.material !== matSteel && o.material !== matFresh && o.material !== matBarrier) o.material.dispose();
+        }
+      });
       s.bar.remove();
       SITES.splice(i, 1);
       s.entry.site = false;
@@ -5554,7 +5589,7 @@ controls.minPolarAngle = 0.06;
 controls.maxPolarAngle = Math.PI * 0.47;
 controls.rotateSpeed = 0.62;
 controls.zoomSpeed = 1.05;
-controls.touches = { ONE: THREE.TOUCH.PAN, TWO: THREE.TOUCH.DOLLY_PAN };
+controls.touches = { ONE: THREE.TOUCH.ROTATE, TWO: THREE.TOUCH.DOLLY_PAN };
 controls.update();
 if (new URLSearchParams(location.search).get('top')) {
   camera.position.set(0.5, 150, 0.6); controls.target.set(0, 0, 0); controls.update();
@@ -5586,7 +5621,7 @@ function updateHud(now) {
   hudState.tris = info.triangles;
   hudState.calls = info.calls;
   hudEl.textContent = 'FPS ' + String(hudState.fps).padStart(3, ' ') + '  ·  ' + hudState.ms.toFixed(1) + ' ms\n'
-    + (hudState.tris / 1000).toFixed(0) + 'k tris  ·  ' + hudState.calls + ' calls  ·  ' + quality + '  ·  v66' + (placedItems.length ? '·' + placedItems.length : '');
+    + (hudState.tris / 1000).toFixed(0) + 'k tris  ·  ' + hudState.calls + ' calls  ·  ' + quality + '  ·  v68' + (placedItems.length ? '·' + placedItems.length : '');
   hudEl.className = hudState.fps < 30 ? 'warn' : '';
 }
 const STARTED_AT = performance.now();
