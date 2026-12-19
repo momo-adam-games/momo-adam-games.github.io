@@ -99,7 +99,7 @@
 </script>
 <div id="hud">starting…</div>
 <div id="loading"><div id="loadstate"></div><div>building city block…</div><div class="bar"><i></i></div></div>
-<div id="ver">v80</div>
+<div id="ver">v81</div>
 <div id="err"></div>
 <script type="importmap">
 { "imports": {
@@ -305,11 +305,11 @@ const M = {
     color: 0x2f7f96, metalness: 0.35, roughness: 0.06, envMapIntensity: 1.7,
   }),
   sand: new THREE.MeshStandardMaterial({
-    map: tex('sand_diff', { srgb: true, repeat: 9 }),
-    normalMap: tex('sand_nor', { repeat: 9 }),
-    roughnessMap: tex('sand_rough', { repeat: 9 }),
+    map: tex('sand_diff', { srgb: true, repeat: 5 }),
+    normalMap: tex('sand_nor', { repeat: 5 }),
+    roughnessMap: tex('sand_rough', { repeat: 5 }),
     roughness: 1.0, metalness: 0.0, color: 0xf3e6d4,
-    normalScale: new THREE.Vector2(0.22, 0.22),
+    normalScale: new THREE.Vector2(0.08, 0.08),
   }),
   ground: new THREE.MeshStandardMaterial({
     map: tex('asphalt_diff', { srgb: true, repeat: 1 }),
@@ -476,9 +476,9 @@ function terrainHeight(x, z) {
   h = h < 0 ? 0 : h > 1 ? 1 : h;
   h = h * h * (3 - 2 * h);
   h = h * h * (3 - 2 * h);   // twice: long, continuous slopes instead of lumps
-  let y = h * 26;
+  let y = h * 17;
   // one very low-frequency swell instead of the high-frequency ripples that read as cloth
-  y += (fbm(x * 0.004, z * 0.004, 2) - 0.5) * 3.0;
+  y += (fbm(x * 0.003, z * 0.003, 2) - 0.5) * 1.4;
   return y * s * s;          // softer blend out of the flat core
 }
 const SAND_LOW = new THREE.Color(0xb08a58);
@@ -4047,6 +4047,7 @@ function commitCurve(a, b) {
 }
 const canvas2 = renderer.domElement;
 canvas2.addEventListener('pointerdown', (e) => {
+  if (window.__roadDragV3) return;
   if (tool !== 'road') return;
   rdPtrs.add(e.pointerId);
   if (rdPtrs.size > 1) return;
@@ -4057,6 +4058,7 @@ canvas2.addEventListener('pointerdown', (e) => {
   if (rdStart) updateRoadPreview(e.clientX, e.clientY);
 }, true);
 canvas2.addEventListener('pointermove', (e) => {
+  if (window.__roadDragV3) return;
   if (tool !== 'road' || rdPtrs.size === 0) return;
   rdMoved = Math.max(rdMoved, Math.hypot(e.clientX - rdDownX, e.clientY - rdDownY));
   if (!rdStart) return;
@@ -4065,6 +4067,7 @@ canvas2.addEventListener('pointermove', (e) => {
   updateRoadPreview(e.clientX, e.clientY);
 }, true);
 canvas2.addEventListener('pointerup', (e) => {
+  if (window.__roadDragV3) { rdPtrs.delete(e.pointerId); return; }
   rdPtrs.delete(e.pointerId);
   if (tool !== 'road' || rdPtrs.size > 0) return;
   if (rdMoved > 14) return;                    // dragging only moves the preview
@@ -4189,6 +4192,148 @@ if (new URLSearchParams(location.search).get('roads')) {
     setTimeout(doSeed, 3000);
   }
 }
+
+// ---------------------------------------------------------------- drag-to-draw road (v3)
+// the finger paints a continuous path; the ribbon follows it, and nothing is committed
+// until the player taps «تم». «إلغاء» throws the whole preview away.
+window.__roadDragV3 = true;
+(function () {
+  const cv = renderer.domElement;
+  let drawing = false, pts = [], pending = null, bar = null;
+
+  const ribbonMat = new THREE.MeshBasicMaterial({ color: 0x6ef2a0, transparent: true, opacity: 0.42, depthWrite: false, side: THREE.DoubleSide });
+  const ribbon = new THREE.Mesh(new THREE.BufferGeometry(), ribbonMat);
+  ribbon.visible = false; ribbon.renderOrder = 4; scene.add(ribbon);
+
+  function buildRibbon(list) {
+    if (!list || list.length < 2) { ribbon.visible = false; return; }
+    const hw = roadW / 2;
+    const pos = [];
+    for (let i = 0; i < list.length; i++) {
+      const a = list[Math.max(0, i - 1)], b = list[Math.min(list.length - 1, i + 1)];
+      let dx = b.x - a.x, dz = b.z - a.z;
+      const L = Math.hypot(dx, dz) || 1;
+      dx /= L; dz /= L;
+      const nx = -dz * hw, nz = dx * hw;
+      const p = list[i];
+      pos.push(p.x + nx, terrainHeight(p.x + nx, p.z + nz) + 0.16, p.z + nz);
+      pos.push(p.x - nx, terrainHeight(p.x - nx, p.z - nz) + 0.16, p.z - nz);
+    }
+    const idx = [];
+    for (let i = 0; i < list.length - 1; i++) {
+      const a0 = i * 2, b0 = i * 2 + 1, a1 = (i + 1) * 2, b1 = (i + 1) * 2 + 1;
+      idx.push(a0, b0, a1, b0, b1, a1);
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    g.setIndex(idx);
+    g.computeVertexNormals();
+    ribbon.geometry.dispose();
+    ribbon.geometry = g;
+    ribbon.visible = true;
+  }
+
+  function smooth(list) {
+    let cur = list;
+    for (let pass = 0; pass < 2; pass++) {
+      if (cur.length < 3) break;
+      const out = [cur[0]];
+      for (let i = 0; i < cur.length - 1; i++) {
+        const p = cur[i], q = cur[i + 1];
+        out.push({ x: p.x * 0.75 + q.x * 0.25, z: p.z * 0.75 + q.z * 0.25 });
+        out.push({ x: p.x * 0.25 + q.x * 0.75, z: p.z * 0.25 + q.z * 0.75 });
+      }
+      out.push(cur[cur.length - 1]);
+      cur = out;
+    }
+    return cur;
+  }
+  function pathLen(list) { let L = 0; for (let i = 1; i < list.length; i++) L += Math.hypot(list[i].x - list[i - 1].x, list[i].z - list[i - 1].z); return L; }
+  function cross(p1, p2, p3, p4) {
+    const d = (p2.x - p1.x) * (p4.z - p3.z) - (p2.z - p1.z) * (p4.x - p3.x);
+    if (Math.abs(d) < 1e-9) return false;
+    const t = ((p3.x - p1.x) * (p4.z - p3.z) - (p3.z - p1.z) * (p4.x - p3.x)) / d;
+    const u = ((p3.x - p1.x) * (p2.z - p1.z) - (p3.z - p1.z) * (p2.x - p1.x)) / d;
+    return t > 0.02 && t < 0.98 && u > 0.02 && u < 0.98;
+  }
+  function selfCrossing(list) {
+    for (let i = 0; i < list.length - 1; i++) {
+      for (let j = i + 2; j < list.length - 1; j++) {
+        if (cross(list[i], list[i + 1], list[j], list[j + 1])) return true;
+      }
+    }
+    return false;
+  }
+
+  function hideBar() { if (bar) bar.style.display = 'none'; }
+  function showBar(len, cost) {
+    if (!bar) {
+      bar = document.createElement('div');
+      bar.style.cssText = 'position:fixed;left:50%;transform:translateX(-50%);bottom:150px;display:none;gap:10px;z-index:46;direction:rtl;align-items:center';
+      bar.innerHTML = '<span id="roadPrevTxt" style="padding:9px 12px;border-radius:12px;background:rgba(10,18,28,.94);border:1px solid rgba(120,190,255,.35);color:#e6f1fa;font:700 13px/1.3 system-ui"></span>'
+        + '<button id="roadPrevOk" style="min-width:96px;height:46px;border-radius:12px;border:0;background:#1f9d55;color:#fff;font:800 16px system-ui">تم</button>'
+        + '<button id="roadPrevNo" style="min-width:96px;height:46px;border-radius:12px;border:0;background:#a5332a;color:#fff;font:800 16px system-ui">إلغاء</button>';
+      document.body.appendChild(bar);
+      bar.querySelector('#roadPrevOk').addEventListener('click', (ev) => { ev.stopPropagation(); commit(); });
+      bar.querySelector('#roadPrevNo').addEventListener('click', (ev) => { ev.stopPropagation(); clear(); });
+    }
+    bar.querySelector('#roadPrevTxt').textContent = 'طول ' + Math.round(len) + ' م · ' + cost.toLocaleString('en-US') + ' ج.م';
+    bar.style.display = 'flex';
+  }
+  function clear() {
+    pending = null; pts = []; drawing = false;
+    ribbon.visible = false; hideBar();
+    if (typeof showRoadCancel === 'function') showRoadCancel(false);
+  }
+  window.__roadClear = clear;
+
+  function commit() {
+    if (!pending || !pending.pts || pending.pts.length < 2) { clear(); return; }
+    const list = pending.pts, cost = pending.cost, len = pending.len;
+    if (money < cost) { toast('الفلوس مش كفاية للطريق ده'); return; }
+    ROADS.push({ x1: list[0].x, z1: list[0].z, x2: list[list.length - 1].x, z2: list[list.length - 1].z, cost, w: roadW, pts: list, curve: true });
+    if (window.__undoPush) window.__undoPush({ type: 'road' });
+    setMoney(money - cost);
+    window.__didRoad = true;
+    if (typeof _onbProgress === 'function') _onbProgress();
+    rebuildRoads();
+    renderer.shadowMap.needsUpdate = true;
+    clear();
+    toast('اتعمل طريق ' + Math.round(len) + ' م');
+  }
+
+  cv.addEventListener('pointerdown', (e) => {
+    if (tool !== 'road') return;
+    if (rdPtrs && rdPtrs.size > 0) return;
+    if (!groundAt(e.clientX, e.clientY, hitPoint)) return;
+    e.preventDefault();
+    drawing = true; pts = [{ x: hitPoint.x, z: hitPoint.z }];
+    pending = null; ribbon.visible = false; hideBar();
+    if (typeof showRoadCancel === 'function') showRoadCancel(false);
+  }, true);
+  cv.addEventListener('pointermove', (e) => {
+    if (!drawing) return;
+    if (!groundAt(e.clientX, e.clientY, hitPoint)) return;
+    const last = pts[pts.length - 1];
+    if (Math.hypot(hitPoint.x - last.x, hitPoint.z - last.z) < 1.5) return;
+    pts.push({ x: hitPoint.x, z: hitPoint.z });
+    buildRibbon(pts);
+  }, true);
+  cv.addEventListener('pointerup', (e) => {
+    if (!drawing) return;
+    drawing = false;
+    if (pts.length < 2) { clear(); toast('الطريق قصير جداً — اسحب أطول'); return; }
+    const sm = smooth(pts);
+    const len = pathLen(sm);
+    if (len < 6) { clear(); toast('الطريق أقصر من ٦ متر'); return; }
+    if (selfCrossing(sm)) { clear(); toast('الطريق بيتقاطع مع نفسه — ارسمه من غير لفّة على نفسه'); return; }
+    const cost = Math.round(len * SEG_COST * (roadW / ROAD_W2));
+    if (money < cost) { clear(); toast('الفلوس مش كفاية للطريق ده'); return; }
+    pending = { pts: sm, cost, len };
+    buildRibbon(sm);
+    showBar(len, cost);
+  }, true);
+})();
 // ---------------------------------------------------------------- imported CC0 models
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 let MODELS_READY = false;
@@ -6242,6 +6387,60 @@ window.__dbg = function () {
     } catch (e) { document.title = 'ZTEST ERROR ' + e.message; }
   }, 2800);
 })();
+// ---------------------------------------------------------------- road drag test (?roadtest=1)
+(function () {
+  const q = new URLSearchParams(location.search);
+  if (!q.get('roadtest')) return;
+  const cv = () => document.querySelector('canvas');
+  function ev(t, x, y) {
+    const e = new PointerEvent(t, { clientX: x, clientY: y, bubbles: true, pointerId: 1, pointerType: 'touch', isPrimary: true });
+    cv().dispatchEvent(e);
+  }
+  function pickRoadTool() {
+    const b = [].slice.call(document.querySelectorAll('#catbar button')).find((x) => x.innerText.indexOf('طريق') >= 0);
+    if (b) b.click();
+  }
+  function dragPath(pts) {
+    ev('pointerdown', pts[0][0], pts[0][1]);
+    for (let i = 1; i < pts.length; i++) ev('pointermove', pts[i][0], pts[i][1]);
+    ev('pointerup', pts[pts.length - 1][0], pts[pts.length - 1][1]);
+  }
+  setTimeout(() => {
+    try {
+      const r = cv().getBoundingClientRect();
+      const W = r.width, H = r.height;
+      const out = {};
+      pickRoadTool();
+      // 1. a curve: preview must appear with length and cost, then cancel
+      dragPath([[W * 0.30, H * 0.62], [W * 0.36, H * 0.56], [W * 0.44, H * 0.52], [W * 0.52, H * 0.53], [W * 0.58, H * 0.60]]);
+      const b1 = document.querySelector('#roadPrevTxt');
+      out.curveBar = b1 && b1.parentNode.style.display !== 'none' ? b1.textContent : 'hidden';
+      const no = document.getElementById('roadPrevNo');
+      if (no) no.click();
+      out.afterCancel = document.querySelector('#roadPrevTxt').parentNode.style.display;
+      // 2. a loop that crosses itself must be refused
+      pickRoadTool();
+      const cx = W * 0.5, cy = H * 0.45, rad = Math.min(W, H) * 0.15;
+      const loop = [];
+      for (let i = 0; i <= 20; i++) {
+        const a = (i / 20) * Math.PI * 2.3;
+        loop.push([cx + Math.cos(a) * rad, cy + Math.sin(a) * rad * 0.7]);
+      }
+      dragPath(loop);
+      out.loopToast = document.getElementById('toast').textContent;
+      // 3. a straight road: confirm and commit
+      pickRoadTool();
+      dragPath([[W * 0.35, H * 0.66], [W * 0.45, H * 0.66], [W * 0.55, H * 0.66], [W * 0.65, H * 0.66]]);
+      const b3 = document.querySelector('#roadPrevTxt');
+      out.straightBar = b3 && b3.parentNode.style.display !== 'none' ? b3.textContent : 'hidden';
+      const ok = document.getElementById('roadPrevOk');
+      if (ok) ok.click();
+      out.commitToast = document.getElementById('toast').textContent;
+      out.ver = document.querySelector('#ver').textContent.trim();
+      document.title = 'ROADTEST ' + JSON.stringify(out);
+    } catch (e) { document.title = 'ROADTEST ERROR ' + e.message; }
+  }, 3000);
+})();
 
 // ---------------------------------------------------------------- controls
 const qLock = new URLSearchParams(location.search).get('q');
@@ -6290,7 +6489,7 @@ function updateHud(now) {
   hudState.tris = info.triangles;
   hudState.calls = info.calls;
   hudEl.textContent = 'FPS ' + String(hudState.fps).padStart(3, ' ') + '  ·  ' + hudState.ms.toFixed(1) + ' ms\n'
-    + (hudState.tris / 1000).toFixed(0) + 'k tris  ·  ' + hudState.calls + ' calls  ·  ' + quality + '  ·  v80' + (placedItems.length ? '·' + placedItems.length : '');
+    + (hudState.tris / 1000).toFixed(0) + 'k tris  ·  ' + hudState.calls + ' calls  ·  ' + quality + '  ·  v81' + (placedItems.length ? '·' + placedItems.length : '');
   hudEl.className = hudState.fps < 30 ? 'warn' : '';
 }
 const STARTED_AT = performance.now();
