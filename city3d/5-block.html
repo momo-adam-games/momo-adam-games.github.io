@@ -162,7 +162,8 @@ sun.shadow.bias = -0.0006;
 sun.shadow.normalBias = 0.035;
 sun.shadow.camera.updateProjectionMatrix();
 scene.add(sun);
-scene.add(new THREE.HemisphereLight(0xa8c4de, 0x4a463e, 0.45));
+const hemi = new THREE.HemisphereLight(0xa8c4de, 0x4a463e, 0.45);
+scene.add(hemi);
 
 scene.fog = new THREE.FogExp2(0xb4c7d8, 0.0011);
 
@@ -794,6 +795,7 @@ scene.add(carBodies, carGlass, wheels);
     dummy.updateMatrix();
     sky2.setMatrixAt(i, dummy.matrix);
   }
+  sky2.name = 'skyline';
   sky2.instanceMatrix.needsUpdate = true;
   sky2.castShadow = false;
   sky2.receiveShadow = false;
@@ -845,7 +847,7 @@ ui.innerHTML = '<div id="moneycard"><span class="ic"><svg viewBox="0 0 24 24" wi
 document.body.appendChild(ui);
 const camBar = document.createElement('div');
 camBar.id = 'cam';
-camBar.innerHTML = '<button id="camtop">من فوق</button><button id="camstreet">من الشارع</button>';
+camBar.innerHTML = '<button id="camtop">من فوق</button><button id="camstreet">من الشارع</button><button id="nightbtn">ليل</button>';
 document.body.appendChild(camBar);
 const camStyle = document.createElement('style');
 camStyle.textContent = '#cam { position:fixed; top:calc(10px + env(safe-area-inset-top)); right:10px; z-index:6; display:flex; gap:6px; }';
@@ -854,6 +856,38 @@ const camGoal = { pos: null, look: null };
 document.getElementById('camtop').addEventListener('click', () => {
   camGoal.pos = new THREE.Vector3(70, 175, 130);
   camGoal.look = new THREE.Vector3(0, 0, 0);
+});
+let night = 0, nightTarget = 0;
+if (new URLSearchParams(location.search).get('night')) { night = 1; nightTarget = 1; }
+const SKY_DAY = { top: new THREE.Color(0x0b2f60), mid: new THREE.Color(0x5f95c6), bottom: new THREE.Color(0xe6ecf0), fog: new THREE.Color(0xb4c7d8) };
+const SKY_NIGHT = { top: new THREE.Color(0x04070f), mid: new THREE.Color(0x0a1424), bottom: new THREE.Color(0x18243a), fog: new THREE.Color(0x0c1622) };
+function applyTimeOfDay() {
+  // applied every frame while transitioning
+  const n = night;
+  skyUniforms.topColor.value.copy(SKY_DAY.top).lerp(SKY_NIGHT.top, n);
+  skyUniforms.midColor.value.copy(SKY_DAY.mid).lerp(SKY_NIGHT.mid, n);
+  skyUniforms.bottomColor.value.copy(SKY_DAY.bottom).lerp(SKY_NIGHT.bottom, n);
+  scene.fog.color.copy(SKY_DAY.fog).lerp(SKY_NIGHT.fog, n);
+  sun.intensity = 4.0 * (1 - n) + 0.12 * n;
+  sun.color.setHex(0xfff1d6).lerp(new THREE.Color(0x9fb6d8), n);
+  hemi.intensity = 0.45 * (1 - n) + 0.13 * n;
+  scene.environmentIntensity = 1.0 * (1 - n) + 0.18 * n;
+  renderer.toneMappingExposure = 1.06 * (1 - n) + 1.32 * n;
+  M.lamp.emissiveIntensity = 2.2 + 2.6 * n;
+  M.sign.emissiveIntensity = 1.5 + 1.6 * n;
+  const sk = scene.getObjectByName('skyline');
+  if (sk) sk.material.color.setHex(0x9aa7b3).lerp(new THREE.Color(0x111a26), n);
+  const elev = THREE.MathUtils.degToRad(26 * (1 - n) + 4 * n);
+  const az = THREE.MathUtils.degToRad(38 + 300 * n);
+  sunVec.setFromSphericalCoords(1, Math.PI / 2 - elev, az);
+  skyUniforms.sunDir.value.copy(sunVec);
+  sun.position.copy(sunVec).multiplyScalar(160);
+  renderer.shadowMap.needsUpdate = true;
+}
+if (night > 0) applyTimeOfDay();
+document.getElementById('nightbtn').addEventListener('click', (e) => {
+  nightTarget = nightTarget > 0.5 ? 0 : 1;
+  e.currentTarget.textContent = nightTarget > 0.5 ? 'نهار' : 'ليل';
 });
 document.getElementById('camstreet').addEventListener('click', () => {
   camGoal.pos = new THREE.Vector3(74, 7.5, 4.2);
@@ -1468,6 +1502,10 @@ function updateDynamic(dt) {
   pedHead.instanceMatrix.needsUpdate = true;
   pedArms.instanceMatrix.needsUpdate = true;
   pedLegs.instanceMatrix.needsUpdate = true;
+  if (Math.abs(night - nightTarget) > 0.001) {
+    night += Math.sign(nightTarget - night) * Math.min(Math.abs(nightTarget - night), dt * 0.7);
+    applyTimeOfDay();
+  }
   // camera presets
   if (camGoal.pos) {
     const k = Math.min(1, dt * 2.4);
