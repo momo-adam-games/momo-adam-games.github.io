@@ -66,7 +66,7 @@
 <div id="hud">starting…</div>
 <div id="hint">drag to orbit · pinch to zoom</div>
 <div id="loading"><div id="loadstate"></div><div>building city block…</div><div class="bar"><i></i></div></div>
-<div id="ver">v29</div>
+<div id="ver">v30</div>
 <div id="err"></div>
 <script type="importmap">
 { "imports": {
@@ -3424,11 +3424,13 @@ function _mDone() {
     setTimeout(() => { const l = document.getElementById('loading'); if (l) { l.style.opacity = '0'; setTimeout(() => l.remove(), 600); } }, 250);
   }
 }
+window.__mErr = [];
 function loadModel(name, url) {
   _mPending++;
+  window.__mErr.push('start ' + url);
   _gltf.load(url, (g) => { MODEL_TPL[name] = g.scene; _mLoaded++; _mDone(); },
     undefined,
-    (e) => { _mFailed++; console.warn('model failed', name, url); _mDone(); });
+    (e) => { _mFailed++; window.__mErr.push('fail ' + name + ' ' + url + ' :: ' + ((e && (e.message || e.type)) || 'unknown')); console.warn('model failed', name, url, e); _mDone(); });
 }
 (function loadManifest() {
   const st = document.getElementById('loadstate');
@@ -3657,7 +3659,7 @@ function updateHud(now) {
   hudState.tris = info.triangles;
   hudState.calls = info.calls;
   hudEl.textContent = 'FPS ' + String(hudState.fps).padStart(3, ' ') + '  ·  ' + hudState.ms.toFixed(1) + ' ms\n'
-    + (hudState.tris / 1000).toFixed(0) + 'k tris  ·  ' + hudState.calls + ' calls  ·  ' + quality + '  ·  v29' + (placedItems.length ? '·' + placedItems.length : '');
+    + (hudState.tris / 1000).toFixed(0) + 'k tris  ·  ' + hudState.calls + ' calls  ·  ' + quality + '  ·  v30' + (placedItems.length ? '·' + placedItems.length : '');
   hudEl.className = hudState.fps < 30 ? 'warn' : '';
 }
 function adaptQuality() {
