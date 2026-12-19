@@ -81,7 +81,7 @@
 <div id="app"></div>
 <div id="hud">starting…</div>
 <div id="loading"><div id="loadstate"></div><div>building city block…</div><div class="bar"><i></i></div></div>
-<div id="ver">v57</div>
+<div id="ver">v58</div>
 <div id="err"></div>
 <script type="importmap">
 { "imports": {
@@ -1630,11 +1630,62 @@ function dragPop(w, d) {
   const base = Math.max(1, (g ? g.w : 8) * (g ? g.d : 8));
   return Math.max(0, Math.round(it.pop * (w * d) / base * occ));
 }
+// push a building footprint off the carriageway: the near edge lands on the kerb,
+// and the whole rectangle stays on one side of the road
+function pushOffRoads(cx, cz, w, d) {
+  if (typeof ROADS === 'undefined' || !ROADS.length) return { x: cx, z: cz };
+  let x = cx, z = cz;
+  for (let iter = 0; iter < 18; iter++) {
+    let moved = false;
+    for (const r of ROADS) {
+      const hw = ((r && r.w) || ROAD_W2) / 2 + WALK_W;      // asphalt + kerb
+      const t = clampSeg2(x, z, r.x1, r.z1, r.x2, r.z2);
+      const px = r.x1 + (r.x2 - r.x1) * t, pz = r.z1 + (r.z2 - r.z1) * t;
+      const dx = x - px, dz = z - pz;
+      let dist = Math.hypot(dx, dz);
+      let nx, nz;
+      if (dist < 0.001) { nx = 0; nz = 1; dist = 0; }
+      else { nx = dx / dist; nz = dz / dist; }
+      const halfN = Math.abs(nx) * (w / 2) + Math.abs(nz) * (d / 2);
+      const need = hw + halfN + 0.15;
+      if (dist < need) {
+        x += nx * (need - dist);
+        z += nz * (need - dist);
+        moved = true;
+      }
+    }
+    if (!moved) break;
+  }
+  // slide back toward the finger until the footprint just touches the kerb
+  let bx = x, bz = z;
+  for (let i = 0; i < 40; i++) {
+    const tx = bx + (cx - bx) * 0.06, tz = bz + (cz - bz) * 0.06;
+    if (footprintBlocked(tx, tz, w, d) === 'road') break;
+    bx = tx; bz = tz;
+  }
+  return { x: bx, z: bz };
+}
+function clampSeg2(x, z, ax, az, bx, bz) {
+  const vx = bx - ax, vz = bz - az;
+  const l2 = vx * vx + vz * vz;
+  if (!l2) return 0;
+  return Math.max(0, Math.min(1, ((x - ax) * vx + (z - az) * vz) / l2));
+}
 function updateDragGhost() {
   const w = drawState.w, d = drawState.d;
-  const cx = (drawState.x0 + drawState.x1) / 2, cz = (drawState.z0 + drawState.z1) / 2;
+  let cx = (drawState.x0 + drawState.x1) / 2, cz = (drawState.z0 + drawState.z1) / 2;
   ghost.visible = false;
   const tooSmall = w < MIN_SIDE || d < MIN_SIDE;
+  // keep the whole footprint on the far side of the kerb
+  const pushed = tooSmall ? { x: cx, z: cz } : pushOffRoads(cx, cz, w, d);
+  if (!pushed) {
+    drawState.pushed = null;
+    drawRect(cx, cz, w, d, false, false);
+    showHud(cx, cz, w, d, false, false, 'على الطريق');
+    return;
+  }
+  cx = pushed.x; cz = pushed.z;
+  drawState.pushed = { x: cx, z: cz };
   const why = tooSmall ? 'small' : footprintBlocked(cx, cz, w, d);
   const near = roadDist(cx, cz) <= 10 + ROAD_W2 / 2;
   const yellow = !why && !near;
@@ -1671,8 +1722,11 @@ canvasEl.addEventListener('pointerup', (e) => {
   drawState.on = false;
   sizeHud.style.display = 'none';
   const w = drawState.w, d = drawState.d;
-  const cx = (drawState.x0 + drawState.x1) / 2, cz = (drawState.z0 + drawState.z1) / 2;
+  let cx = (drawState.x0 + drawState.x1) / 2, cz = (drawState.z0 + drawState.z1) / 2;
   if (w < MIN_SIDE || d < MIN_SIDE) { clearRect(); toast('المساحة صغيرة — اسحب أوسع من ' + MIN_SIDE + 'م'); return; }
+  const pushed2 = pushOffRoads(cx, cz, w, d);
+  if (!pushed2) { clearRect(); toast('مش هنا — هيعدي على الطريق'); return; }
+  cx = pushed2.x; cz = pushed2.z;
   const why = footprintBlocked(cx, cz, w, d);
   if (why === 'road') { clearRect(); toast('مش هنا — هيعدي على الطريق'); return; }
   if (why === 'occupied') { clearRect(); toast('المكان مشغول'); return; }
@@ -5204,6 +5258,36 @@ function updateSites(now) {
   }, 3000);
 })();
 
+// ---------------------------------------------------------------- test harness (?snap=1): footprint never enters the asphalt
+(function () {
+  const q = new URLSearchParams(location.search);
+  if (!q.get('snap')) return;
+  setTimeout(() => {
+    try {
+      if (!ROADS.length) { document.title = 'SNAP no-roads'; return; }
+      const r = ROADS[0];
+      const mx = (r.x1 + r.x2) / 2, mz = (r.z1 + r.z2) / 2;
+      const hw = ((r.w) || ROAD_W2) / 2;
+      const out = [];
+      for (const [w, d] of [[14, 10], [22, 14], [8, 8]]) {
+        // start the drag straight on the centre line, worst case
+        const p = pushOffRoads(mx, mz, w, d);
+        if (w === 14) out.push('center=' + mx.toFixed(1) + ',' + mz.toFixed(1) + ' rw=' + String(r.w) + ' ROAD_W2=' + String(typeof ROAD_W2 !== 'undefined' ? ROAD_W2 : 'undef') + ' WALK_W=' + String(typeof WALK_W !== 'undefined' ? WALK_W : 'undef'));
+        if (!p) { out.push(w + 'x' + d + ':rejected'); continue; }
+        let minClear = 1e9;
+        for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
+          const px = p.x + sx * w / 2, pz = p.z + sz * d / 2;
+          let dd = 1e9;
+          for (const rr of ROADS) dd = Math.min(dd, distToSeg(px, pz, rr));
+          minClear = Math.min(minClear, dd - hw);
+        }
+        out.push(w + 'x' + d + ':' + minClear.toFixed(2) + 'm@(' + p.x.toFixed(1) + ',' + p.z.toFixed(1) + ')');
+      }
+      document.title = 'SNAP roads=' + ROADS.length + ' hw=' + hw.toFixed(1) + ' | ' + out.join(' ');
+    } catch (e) { document.title = 'SNAP ERROR ' + e.message; }
+  }, 2800);
+})();
+
 // ---------------------------------------------------------------- controls
 const qLock = new URLSearchParams(location.search).get('q');
 const controls = new OrbitControls(camera, renderer.domElement);
@@ -5251,7 +5335,7 @@ function updateHud(now) {
   hudState.tris = info.triangles;
   hudState.calls = info.calls;
   hudEl.textContent = 'FPS ' + String(hudState.fps).padStart(3, ' ') + '  ·  ' + hudState.ms.toFixed(1) + ' ms\n'
-    + (hudState.tris / 1000).toFixed(0) + 'k tris  ·  ' + hudState.calls + ' calls  ·  ' + quality + '  ·  v57' + (placedItems.length ? '·' + placedItems.length : '');
+    + (hudState.tris / 1000).toFixed(0) + 'k tris  ·  ' + hudState.calls + ' calls  ·  ' + quality + '  ·  v58' + (placedItems.length ? '·' + placedItems.length : '');
   hudEl.className = hudState.fps < 30 ? 'warn' : '';
 }
 function adaptQuality() {
