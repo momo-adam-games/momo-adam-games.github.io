@@ -71,7 +71,7 @@
 <div id="app"></div>
 <div id="hud">starting…</div>
 <div id="loading"><div id="loadstate"></div><div>building city block…</div><div class="bar"><i></i></div></div>
-<div id="ver">v33</div>
+<div id="ver">v34</div>
 <div id="err"></div>
 <script type="importmap">
 { "imports": {
@@ -2710,7 +2710,7 @@ function placeAny(kind, x, z, dims) {
   obj.rotation.y = z > 0 ? Math.PI : 0;
   obj.scale.set(1, 0.02, 1);
   if (dims && !(mm && units > 1)) obj.scale.set(Math.max(0.35, dims.w / fw), 1, Math.max(0.35, dims.d / fd));
-  obj.userData = { born: performance.now(), kind: 'cat', cat: item.cat, item: item.id, cost, x, z, gy, key: 'tree' === item.id ? 'tree' : 'cat' };
+  obj.userData = { born: performance.now(), kind: 'cat', cat: item.cat, item: item.id, cost, units: (typeof units === 'number' ? units : 1), x, z, gy, key: 'tree' === item.id ? 'tree' : 'cat' };
   scene.add(obj);
   placedItems.push(obj);
   occupied.push({ x, z, r: Math.max(5, fw / 2), halfW: (dims ? dims.w : fw) / 2, halfD: (dims ? dims.d : fd) / 2, units });
@@ -3744,7 +3744,7 @@ function updateHud(now) {
   hudState.tris = info.triangles;
   hudState.calls = info.calls;
   hudEl.textContent = 'FPS ' + String(hudState.fps).padStart(3, ' ') + '  ·  ' + hudState.ms.toFixed(1) + ' ms\n'
-    + (hudState.tris / 1000).toFixed(0) + 'k tris  ·  ' + hudState.calls + ' calls  ·  ' + quality + '  ·  v33' + (placedItems.length ? '·' + placedItems.length : '');
+    + (hudState.tris / 1000).toFixed(0) + 'k tris  ·  ' + hudState.calls + ' calls  ·  ' + quality + '  ·  v34' + (placedItems.length ? '·' + placedItems.length : '');
   hudEl.className = hudState.fps < 30 ? 'warn' : '';
 }
 function adaptQuality() {
