@@ -351,136 +351,199 @@ function addBalcony(g, w, x, y, z, depth) {
   box(g.metal, w, 0.06, 0.09, x, y + 1.02, z + depth - 0.06, { uv: 1 });
 }
 
-function makeShop(w, d, floors) {
-  const g = newGeos();
-  const gh = 4.7, fh = 3.5, H = gh + (floors - 1) * fh;
-  box(g.concrete, w + 0.5, 0.55, d + 0.5, 0, 0.27, 0, { uv: 2 });
-  box(g.concrete, 1.5, gh, d, -(w / 2 - 0.75), gh / 2, 0, { uv: 2 });
-  box(g.concrete, 1.5, gh, d, w / 2 - 0.75, gh / 2, 0, { uv: 2 });
-  box(g.glass, w - 3.0, gh - 1.9, 0.16, 0, (gh - 1.9) / 2 + 0.55, d / 2 - 0.08);
-  box(g.glass, 0.16, gh - 1.9, d - 2.2, -(w / 2 - 0.08), (gh - 1.9) / 2 + 0.55, 0);
-  box(g.glass, 0.16, gh - 1.9, d - 2.2, w / 2 - 0.08, (gh - 1.9) / 2 + 0.55, 0);
-  box(g.dark, 1.7, 2.5, 0.1, -w / 4, 1.25, d / 2 - 0.03, { uv: 1 });
-  box(g.metal, 0.09, 2.5, 0.14, -w / 4 + 0.85, 1.25, d / 2 - 0.02, { uv: 1 });
-  box(g.metal, 0.09, 2.5, 0.14, -w / 4 - 0.85, 1.25, d / 2 - 0.02, { uv: 1 });
-  box(g.accent, w - 2.6, 0.2, 1.8, 0, gh - 1.05, d / 2 + 0.9, { uv: 2 });
-  box(g.metal, 0.1, 0.1, 1.8, -(w / 2 - 1.4), gh - 1.05, d / 2 + 0.9, { uv: 1 });
-  box(g.metal, 0.1, 0.1, 1.8, w / 2 - 1.4, gh - 1.05, d / 2 + 0.9, { uv: 1 });
-  box(g.sign, w - 3.2, 0.9, 0.22, 0, gh - 0.45, d / 2 + 0.04, { uv: 2 });
-
-  for (let i = 1; i < floors; i++) {
-    const y0 = gh + (i - 1) * fh;
-    box(g.concrete, w + 0.34, 0.34, d + 0.34, 0, y0 + 0.17, 0, { uv: 2 });
-    box(g.glass, w - 1.5, fh - 1.15, 0.14, 0, y0 + 0.34 + (fh - 1.15) / 2, d / 2 - 0.05);
-    box(g.facade, w - 1.5, 0.55, 0.2, 0, y0 + fh - 0.28, d / 2 - 0.02, { uv: 2 });
-    for (let mx = -w / 2 + 2.2; mx < w / 2 - 1.6; mx += 2.3) {
-      box(g.metal, 0.11, fh - 1.15, 0.18, mx, y0 + 0.34 + (fh - 1.15) / 2, d / 2 - 0.02, { uv: 1 });
-    }
-    box(g.glass, 0.14, fh - 1.2, d - 2.0, -(w / 2 - 0.05), y0 + 0.34 + (fh - 1.2) / 2, 0);
-    box(g.glass, 0.14, fh - 1.2, d - 2.0, w / 2 - 0.05, y0 + 0.34 + (fh - 1.2) / 2, 0);
-    if (i % 2 === 0) addBalcony(g, 3.4, (i % 4 === 0 ? -1 : 1) * (w / 4), y0 + 0.34, d / 2, 1.25);
-    if (i % 2 === 1) box(g.metal, 0.85, 0.5, 0.4, (i % 4 === 1 ? -1 : 1) * (w / 5), y0 + 0.95, d / 2 + 0.28, { uv: 1 });
-    box(g.concrete, w + 0.4, 0.12, 0.22, 0, y0 + fh - 0.05, d / 2 + 0.05, { uv: 2 });
+function roofKit(g, w, d, y, kind) {
+  box(g.concrete, w + 0.5, 0.9, 0.3, 0, y + 0.45, d / 2, { uv: 2 });
+  box(g.concrete, w + 0.5, 0.9, 0.3, 0, y + 0.45, -d / 2, { uv: 2 });
+  box(g.concrete, 0.3, 0.9, d, w / 2, y + 0.45, 0, { uv: 2 });
+  box(g.concrete, 0.3, 0.9, d, -w / 2, y + 0.45, 0, { uv: 2 });
+  if (kind === 'ac' || kind === 'mixed') {
+    box(g.metal, 1.9, 0.95, 1.5, -w / 4, y + 0.5, -d / 5, { uv: 1 });
+    box(g.metal, 1.3, 0.8, 1.1, w / 5, y + 0.42, -d / 3, { uv: 1 });
   }
-  // roof
-  box(g.concrete, w + 0.5, 0.3, d + 0.5, 0, H + 0.15, 0, { uv: 2 });
-  box(g.concrete, w + 0.5, 0.85, 0.3, 0, H + 0.55, d / 2, { uv: 2 });
-  box(g.concrete, w + 0.5, 0.85, 0.3, 0, H + 0.55, -d / 2, { uv: 2 });
-  box(g.concrete, 0.3, 0.85, d, w / 2, H + 0.55, 0, { uv: 2 });
-  box(g.concrete, 0.3, 0.85, d, -w / 2, H + 0.55, 0, { uv: 2 });
-  box(g.metal, 2.2, 1.0, 1.6, -w / 4, H + 0.8, -d / 5, { uv: 1 });
-  box(g.metal, 1.5, 0.8, 1.2, w / 5, H + 0.7, -d / 3, { uv: 1 });
-  cyl(g.concrete, 0.9, 0.9, 1.7, 12, w / 3.4, H + 1.15, -d / 6);
-  cyl(g.metal, 0.05, 0.05, 4.2, 6, -w / 3, H + 2.4, -d / 3);
-  return { g, H };
+  if (kind === 'tanks' || kind === 'mixed') {
+    cyl(g.concrete, 0.85, 0.85, 1.6, 12, w / 3.4, y + 0.85, -d / 6);
+    cyl(g.metal, 0.55, 0.55, 1.2, 10, -w / 3.6, y + 0.65, d / 4);
+  }
+  if (kind === 'dish') {
+    const dish = new THREE.CylinderGeometry(0.75, 0.75, 0.08, 14);
+    dish.rotateX(1.05);
+    dish.translate(w / 4, y + 1.0, -d / 4);
+    g.metal.push(dish);
+    cyl(g.metal, 0.06, 0.06, 1.0, 6, w / 4, y + 0.5, -d / 4);
+    cyl(g.concrete, 0.8, 0.8, 1.4, 10, -w / 4, y + 0.75, d / 5);
+  }
+  cyl(g.metal, 0.05, 0.05, 3.6, 6, -w / 3, y + 1.9, -d / 3);
 }
 
-function c2x(w, i) { return ((i % 3) - 1) * (w / 3.2); }
-
-function makeRes(w, d, floors) {
+function makeBuilding(spec) {
   const g = newGeos();
-  const fh = 3.15, H = floors * fh;
-  box(g.concrete, w + 0.4, 0.6, d + 0.4, 0, 0.3, 0, { uv: 2 });
-  box(g.facade, w, H, 0.45, 0, H / 2, d / 2 - 0.22, { uv: 2 });
-  box(g.facade, w, H, 0.45, 0, H / 2, -d / 2 + 0.22, { uv: 2 });
-  box(g.concrete, 0.45, H, d, -(w / 2 - 0.22), H / 2, 0, { uv: 2 });
-  box(g.concrete, 0.45, H, d, w / 2 - 0.22, H / 2, 0, { uv: 2 });
-  box(g.concrete, w + 0.5, 0.3, d + 0.5, 0, H + 0.15, 0, { uv: 2 });
-  const cols = w > 15 ? 3 : 2;
-  for (let i = 0; i < floors; i++) {
-    const y0 = i * fh;
-    for (let c = 0; c < cols; c++) {
-      const cx = cols === 3 ? (c - 1) * (w / 3) : (c - 0.5) * (w / 2.1);
-      box(g.glass, 1.85, 1.65, 0.14, cx, y0 + 1.95, d / 2 + 0.02);
-      box(g.metal, 2.05, 0.09, 0.26, cx, y0 + 1.1, d / 2 + 0.05, { uv: 1 });
-      box(g.metal, 0.09, 1.75, 0.16, cx - 0.98, y0 + 1.95, d / 2 + 0.04, { uv: 1 });
-      box(g.metal, 0.09, 1.75, 0.16, cx + 0.98, y0 + 1.95, d / 2 + 0.04, { uv: 1 });
-      box(g.glass, 1.6, 1.55, 0.12, cx, y0 + 1.9, -d / 2 - 0.02);
-      if (c % 2 === 0) addBalcony(g, 2.5, cx, y0 + 1.05, d / 2, 1.15);
-    }
-    box(g.concrete, w + 0.34, 0.14, 0.24, 0, y0 + fh - 0.06, d / 2 + 0.06, { uv: 2 });
-    if (i % 2 === 1) box(g.metal, 0.9, 0.55, 0.42, (c2x(w, i)), y0 + 1.05, d / 2 + 0.28, { uv: 1 });
-    if (i % 3 === 2) box(g.concrete, w + 0.16, 0.2, d + 0.16, 0, y0 + fh, 0, { uv: 2 });
-  }
-  box(g.concrete, w + 0.5, 0.9, 0.3, 0, H + 0.6, d / 2, { uv: 2 });
-  box(g.concrete, w + 0.5, 0.9, 0.3, 0, H + 0.6, -d / 2, { uv: 2 });
-  box(g.concrete, 0.3, 0.9, d, w / 2, H + 0.6, 0, { uv: 2 });
-  box(g.concrete, 0.3, 0.9, d, -w / 2, H + 0.6, 0, { uv: 2 });
-  cyl(g.concrete, 1.0, 1.0, 1.6, 12, -w / 3, H + 1.1, -d / 4);
-  cyl(g.metal, 0.85, 0.85, 0.12, 14, w / 4, H + 0.75, -d / 3);
-  box(g.dark, 1.9, 0.1, 1.2, w / 4, H + 0.9, -d / 3, { ry: 0.4, uv: 1 });
-  box(g.metal, 1.2, 0.9, 1.0, 0, H + 0.75, -d / 4, { uv: 1 });
-  return { g, H };
-}
+  const cat = spec.cat;
+  const fh = cat === 'tower' ? 3.6 : (cat === 'shop' ? 3.5 : 3.15);
+  const gh = cat === 'shop' ? 4.7 : fh;
+  const floors = spec.floors;
+  const w = spec.w, d = spec.d;
+  const H = cat === 'shop' ? gh + (floors - 1) * fh : floors * fh;
+  const cut = spec.shape === 'setback' ? Math.max(2, Math.round(floors * 0.72)) : floors;
 
-function makeTower(w, d, floors) {
-  const g = newGeos();
-  const podH = 6.2, fh = 3.6, H = podH + (floors - 1) * fh;
-  box(g.concrete, w + 1.4, 0.6, d + 1.4, 0, 0.3, 0, { uv: 2 });
-  box(g.concrete, w + 1.0, podH, 0.5, 0, podH / 2, d / 2 + 0.25, { uv: 2 });
-  box(g.concrete, w + 1.0, podH, 0.5, 0, podH / 2, -d / 2 - 0.25, { uv: 2 });
-  box(g.glass, w - 0.8, podH - 2.4, 0.16, 0, (podH - 2.4) / 2 + 0.6, d / 2 + 0.52);
-  box(g.glass, w - 0.8, podH - 2.4, 0.16, 0, (podH - 2.4) / 2 + 0.6, -d / 2 - 0.52);
-  box(g.metal, w + 0.2, 0.4, 1.6, 0, podH - 0.2, d / 2 + 0.8, { uv: 1 });
-  for (let mx = -w / 2 + 1.4; mx < w / 2; mx += 2.6) {
-    box(g.metal, 0.12, podH - 2.4, 0.2, mx, (podH - 2.4) / 2 + 0.6, d / 2 + 0.56, { uv: 1 });
-  }
-  box(g.concrete, w + 0.6, 0.5, d + 0.6, 0, podH + 0.25, 0, { uv: 2 });
-  for (let i = 1; i < floors; i++) {
-    const y0 = podH + (i - 1) * fh;
-    box(g.glass, w - 0.5, fh - 0.45, d - 0.5, 0, y0 + fh / 2, 0);
-    box(g.metal, w + 0.24, 0.34, d + 0.24, 0, y0 + 0.17, 0, { uv: 1 });
-    if (i % 4 === 0) {
-      box(g.concrete, w + 0.3, 0.18, d + 0.3, 0, y0 + fh - 0.1, 0, { uv: 2 });
+  box(g.concrete, w + 0.45, 0.55, d + 0.45, 0, 0.27, 0, { uv: 2 });
+
+  if (cat === 'shop') {
+    // ---- ground floor: storefront
+    const bay = spec.ground || 'wide';
+    box(g.concrete, 1.4, gh, d, -(w / 2 - 0.7), gh / 2, 0, { uv: 2 });
+    box(g.concrete, 1.4, gh, d, w / 2 - 0.7, gh / 2, 0, { uv: 2 });
+    box(g.glass, w - 2.9, gh - 1.9, 0.16, 0, (gh - 1.9) / 2 + 0.55, d / 2 - 0.08);
+    box(g.glass, 0.16, gh - 1.9, d - 2.2, -(w / 2 - 0.08), (gh - 1.9) / 2 + 0.55, 0);
+    box(g.glass, 0.16, gh - 1.9, d - 2.2, w / 2 - 0.08, (gh - 1.9) / 2 + 0.55, 0);
+    box(g.metal, 1.7, 2.5, 0.1, -w / 4, 1.25, d / 2 - 0.03, { uv: 1 });
+    box(g.metal, 0.09, 2.5, 0.14, -w / 4 + 0.85, 1.25, d / 2 - 0.02, { uv: 1 });
+    box(g.metal, 0.09, 2.5, 0.14, -w / 4 - 0.85, 1.25, d / 2 - 0.02, { uv: 1 });
+    if (bay === 'cafe' || bay === 'row') {
+      box(g.accent, w - 2.6, 0.2, 1.9, 0, gh - 1.05, d / 2 + 0.95, { uv: 2 });
+      box(g.metal, 0.1, 0.1, 1.9, -(w / 2 - 1.4), gh - 1.05, d / 2 + 0.95, { uv: 1 });
+      box(g.metal, 0.1, 0.1, 1.9, w / 2 - 1.4, gh - 1.05, d / 2 + 0.95, { uv: 1 });
+      if (bay === 'row') {
+        box(g.accent, 2.4, 0.2, 1.7, -w / 3, gh - 1.05, d / 2 + 0.85, { uv: 2 });
+        box(g.accent, 2.4, 0.2, 1.7, w / 3, gh - 1.05, d / 2 + 0.85, { uv: 2 });
+      }
+    } else if (bay === 'pharmacy') {
+      box(g.sign, w - 3.4, 0.7, 0.22, 0, gh - 0.75, d / 2 + 0.05, { uv: 2 });
+      box(g.metal, w - 3.0, 0.16, 1.5, 0, gh - 1.35, d / 2 + 0.75, { uv: 1 });
+    } else {
+      box(g.sign, w - 3.2, 0.9, 0.22, 0, gh - 0.45, d / 2 + 0.04, { uv: 2 });
     }
-    for (const sx of [-1, 1]) {
-      box(g.metal, 0.2, fh, 0.2, sx * (w / 2 - 0.1), y0 + fh / 2, d / 2 - 0.1, { uv: 1 });
-      box(g.metal, 0.2, fh, 0.2, sx * (w / 2 - 0.1), y0 + fh / 2, -(d / 2 - 0.1), { uv: 1 });
+    // ---- upper floors
+    for (let i = 1; i < floors; i++) {
+      const y0 = gh + (i - 1) * fh;
+      const fw = i < cut ? w : w * 0.78;
+      const fd = i < cut ? d : d * 0.78;
+      box(g.concrete, fw + 0.34, 0.34, fd + 0.34, 0, y0 + 0.17, 0, { uv: 2 });
+      box(g.glass, fw - 1.5, fh - 1.15, 0.14, 0, y0 + 0.34 + (fh - 1.15) / 2, fd / 2 - 0.05);
+      box(g.facade, fw - 1.5, 0.55, 0.2, 0, y0 + fh - 0.28, fd / 2 - 0.02, { uv: 2 });
+      for (let mx = -fw / 2 + 2.2; mx < fw / 2 - 1.6; mx += 2.3) {
+        box(g.metal, 0.11, fh - 1.15, 0.18, mx, y0 + 0.34 + (fh - 1.15) / 2, fd / 2 - 0.02, { uv: 1 });
+      }
+      box(g.glass, 0.14, fh - 1.2, fd - 2.0, -(fw / 2 - 0.05), y0 + 0.34 + (fh - 1.2) / 2, 0);
+      box(g.glass, 0.14, fh - 1.2, fd - 2.0, fw / 2 - 0.05, y0 + 0.34 + (fh - 1.2) / 2, 0);
+      if (spec.balconies && i % 2 === 0) addBalcony(g, 3.2, (i % 4 === 0 ? -1 : 1) * (fw / 4), y0 + 0.34, fd / 2, 1.25);
+      if (i % 2 === 1) box(g.metal, 0.85, 0.5, 0.4, (i % 4 === 1 ? -1 : 1) * (fw / 5), y0 + 0.95, fd / 2 + 0.28, { uv: 1 });
+      box(g.concrete, fw + 0.4, 0.12, 0.22, 0, y0 + fh - 0.05, fd / 2 + 0.05, { uv: 2 });
     }
-    box(g.metal, 0.18, fh, 0.18, 0, y0 + fh / 2, d / 2 - 0.1, { uv: 1 });
-    box(g.metal, 0.18, fh, 0.18, 0, y0 + fh / 2, -(d / 2 - 0.1), { uv: 1 });
+    box(g.concrete, w * (cut < floors ? 0.78 : 1) + 0.5, 0.3, d * (cut < floors ? 0.78 : 1) + 0.5, 0, H + 0.15, 0, { uv: 2 });
+    roofKit(g, w * (cut < floors ? 0.78 : 1), d * (cut < floors ? 0.78 : 1), H + 0.3, spec.roof || 'ac');
+  } else if (cat === 'res') {
+    const cols = w > 7 ? 3 : 2;
+    for (let i = 0; i < floors; i++) {
+      const y0 = i * fh;
+      const fw = i < cut ? w : w * 0.76;
+      const fd = i < cut ? d : d * 0.76;
+      box(g.facade, fw, fh, 0.45, 0, y0 + fh / 2, fd / 2 - 0.22, { uv: 2 });
+      box(g.facade, fw, fh, 0.45, 0, y0 + fh / 2, -fd / 2 + 0.22, { uv: 2 });
+      box(g.concrete, 0.45, fh, fd, -(fw / 2 - 0.22), y0 + fh / 2, 0, { uv: 2 });
+      box(g.concrete, 0.45, fh, fd, fw / 2 - 0.22, y0 + fh / 2, 0, { uv: 2 });
+      for (let c = 0; c < cols; c++) {
+        const cx = cols === 3 ? (c - 1) * (fw / 3) : (c - 0.5) * (fw / 2.1);
+        box(g.glass, 1.7, 1.6, 0.14, cx, y0 + 1.95, fd / 2 + 0.02);
+        box(g.metal, 1.9, 0.09, 0.26, cx, y0 + 1.1, fd / 2 + 0.05, { uv: 1 });
+        box(g.metal, 0.09, 1.7, 0.16, cx - 0.9, y0 + 1.95, fd / 2 + 0.04, { uv: 1 });
+        box(g.metal, 0.09, 1.7, 0.16, cx + 0.9, y0 + 1.95, fd / 2 + 0.04, { uv: 1 });
+        box(g.glass, 1.5, 1.5, 0.12, cx, y0 + 1.9, -fd / 2 - 0.02);
+        if (spec.balconies && c % 2 === 0) {
+          addBalcony(g, 2.4, cx, y0 + 1.05, fd / 2, 1.15);
+          if ((i + c) % 3 === 0) {
+            box(g.metal, 2.1, 0.03, 0.03, cx, y0 + 2.05, fd / 2 + 1.0, { uv: 1 });
+            box(g.concrete, 0.35, 0.45, 0.02, cx - 0.6, y0 + 1.8, fd / 2 + 1.0, { uv: 1 });
+            box(g.accent, 0.35, 0.45, 0.02, cx + 0.1, y0 + 1.8, fd / 2 + 1.0, { uv: 1 });
+          }
+        }
+      }
+      box(g.concrete, fw + 0.34, 0.14, 0.24, 0, y0 + fh - 0.06, fd / 2 + 0.06, { uv: 2 });
+      if (i % 2 === 1) box(g.metal, 0.85, 0.5, 0.4, ((i % 3) - 1) * (fw / 3.2), y0 + 1.0, fd / 2 + 0.3, { uv: 1 });
+    }
+    // ground floor: small shop / building entrance
+    box(g.glass, w - 2.2, 2.1, 0.16, 0, 1.35, d / 2 + 0.02);
+    box(g.accent, Math.min(3.4, w - 2.4), 0.16, 1.2, 0, 2.7, d / 2 + 0.6, { uv: 2 });
+    box(g.sign, Math.min(2.6, w - 2.6), 0.6, 0.16, 0, 3.15, d / 2 + 0.05, { uv: 1 });
+    box(g.metal, 1.3, 2.3, 0.1, w / 2 - 1.5, 1.15, d / 2 + 0.04, { uv: 1 });
+    const tw = w * (cut < floors ? 0.76 : 1), td = d * (cut < floors ? 0.76 : 1);
+    box(g.concrete, tw + 0.5, 0.3, td + 0.5, 0, H + 0.15, 0, { uv: 2 });
+    roofKit(g, tw, td, H + 0.3, spec.roof || 'tanks');
+    if (spec.shape === 'L') {
+      const wingH = H * 0.66;
+      box(g.facade, w * 0.62, wingH, d * 0.55, w * 0.22, wingH / 2, -d * 0.28, { uv: 2 });
+      box(g.concrete, w * 0.62 + 0.4, 0.3, d * 0.55 + 0.4, w * 0.22, wingH + 0.15, -d * 0.28, { uv: 2 });
+      for (let i = 0; i < Math.floor(wingH / fh); i++) {
+        box(g.glass, 1.5, 1.5, 0.12, w * 0.22, i * fh + 1.9, -d * 0.28 + d * 0.275 + 0.02);
+      }
+    }
+    if (spec.shape === 'slope') {
+      const prism = new THREE.CylinderGeometry(w * 0.62, w * 0.62, d + 0.4, 3, 1);
+      prism.rotateZ(Math.PI / 2);
+      prism.rotateY(Math.PI / 2);
+      prism.scale(1, 0.55, 1);
+      prism.translate(0, H + 0.9, 0);
+      g.concrete.push(prism);
+    }
+  } else {
+    // tower
+    box(g.concrete, w + 1.2, 0.6, d + 1.2, 0, 0.3, 0, { uv: 2 });
+    box(g.concrete, w + 0.9, 6.0, 0.5, 0, 3.0, d / 2 + 0.22, { uv: 2 });
+    box(g.concrete, w + 0.9, 6.0, 0.5, 0, 3.0, -d / 2 - 0.22, { uv: 2 });
+    box(g.glass, w - 0.7, 4.0, 0.16, 0, 2.6, d / 2 + 0.5);
+    box(g.glass, w - 0.7, 4.0, 0.16, 0, 2.6, -d / 2 - 0.5);
+    box(g.metal, w + 0.2, 0.4, 1.5, 0, 5.8, d / 2 + 0.8, { uv: 1 });
+    box(g.concrete, w + 0.6, 0.5, d + 0.6, 0, 6.25, 0, { uv: 2 });
+    for (let i = 1; i < floors; i++) {
+      const y0 = 6.0 + (i - 1) * fh;
+      const fw = i < cut ? w : w * 0.76;
+      const fd = i < cut ? d : d * 0.76;
+      box(g.glass, fw - 0.5, fh - 0.45, fd - 0.5, 0, y0 + fh / 2, 0);
+      box(g.metal, fw + 0.24, 0.34, fd + 0.24, 0, y0 + 0.17, 0, { uv: 1 });
+      for (const sx of [-1, 1]) {
+        box(g.metal, 0.2, fh, 0.2, sx * (fw / 2 - 0.1), y0 + fh / 2, fd / 2 - 0.1, { uv: 1 });
+        box(g.metal, 0.2, fh, 0.2, sx * (fw / 2 - 0.1), y0 + fh / 2, -(fd / 2 - 0.1), { uv: 1 });
+      }
+      if (spec.fins) {
+        for (let mx = -fw / 2 + 2.2; mx < fw / 2 - 1.4; mx += 2.6) {
+          box(g.metal, 0.16, fh, 0.3, mx, y0 + fh / 2, fd / 2 + 0.02, { uv: 1 });
+        }
+      }
+    }
+    const tw = w * (cut < floors ? 0.76 : 1), td = d * (cut < floors ? 0.76 : 1);
+    box(g.concrete, tw + 0.4, 1.0, td + 0.4, 0, H + 0.5, 0, { uv: 2 });
+    box(g.sign, tw * 0.92, 0.16, td * 0.92, 0, H + 1.06, 0, { uv: 1 });
+    box(g.sign, Math.min(3.0, tw - 2), 1.05, 0.14, 0, H * 0.82, td / 2 + 0.06, { uv: 1 });
+    roofKit(g, tw, td, H + 1.0, 'mixed');
+    cyl(g.metal, 0.08, 0.08, 8, 6, tw / 3, H + 5.2, -td / 3);
   }
-  box(g.concrete, w + 0.4, 1.1, d + 0.4, 0, H + 0.55, 0, { uv: 2 });
-  box(g.concrete, w + 0.4, 0.5, 0.4, 0, H + 1.35, d / 2, { uv: 2 });
-  box(g.concrete, w + 0.4, 0.5, 0.4, 0, H + 1.35, -d / 2, { uv: 2 });
-  box(g.metal, 3.0, 1.4, 2.4, 0, H + 1.8, 0, { uv: 1 });
-  cyl(g.metal, 0.08, 0.08, 9, 6, w / 3, H + 5.6, -d / 3);
-  box(g.sign, 1.4, 1.4, 0.3, -w / 3, H + 2.0, -d / 3, { uv: 1 });
   return { g, H };
 }
 
 // ---------------------------------------------------------------- variants + instancing
-const VARIANTS = {
-  towerA: { make: () => makeTower(16, 16, 17), w: 16, d: 16 },
-  towerB: { make: () => makeTower(13, 13, 12), w: 13, d: 13 },
-  shopA: { make: () => makeShop(14, 18, 4), w: 14, d: 18 },
-  shopB: { make: () => makeShop(11, 16, 3), w: 11, d: 16 },
-  resA: { make: () => makeRes(18, 16, 8), w: 18, d: 16 },
-  resB: { make: () => makeRes(15, 15, 10), w: 15, d: 15 },
+const SPECS = {
+  resA: { cat: 'res', w: 6, d: 6, floors: 6, balconies: true, roof: 'tanks' },
+  resB: { cat: 'res', w: 8, d: 6, floors: 8, shape: 'setback', balconies: true, roof: 'mixed' },
+  resC: { cat: 'res', w: 4, d: 10, floors: 9, shape: 'slope', balconies: false, roof: 'dish' },
+  resD: { cat: 'res', w: 7, d: 7, floors: 7, shape: 'L', balconies: true, roof: 'tanks' },
+  shopA: { cat: 'shop', w: 8, d: 6, floors: 3, ground: 'cafe', roof: 'ac' },
+  shopB: { cat: 'shop', w: 6, d: 6, floors: 2, ground: 'pharmacy', roof: 'ac' },
+  shopC: { cat: 'shop', w: 10, d: 8, floors: 4, ground: 'row', roof: 'tanks' },
+  shopD: { cat: 'shop', w: 6, d: 10, floors: 3, shape: 'L', ground: 'wide', roof: 'ac' },
+  towerA: { cat: 'tower', w: 10, d: 10, floors: 16, shape: 'setback', fins: true },
+  towerB: { cat: 'tower', w: 8, d: 8, floors: 12, fins: false },
+  towerC: { cat: 'tower', w: 12, d: 10, floors: 14, fins: true },
 };
+const VARIANTS = {};
+for (const k of Object.keys(SPECS)) {
+  const s = SPECS[k];
+  VARIANTS[k] = { w: s.w, d: s.d, spec: s, make: () => makeBuilding(s) };
+}
+const RES_KEYS = ['resA', 'resB', 'resC', 'resD'];
+const SHOP_KEYS = ['shopA', 'shopB', 'shopC', 'shopD'];
+const TOWER_KEYS = ['towerA', 'towerB', 'towerC'];
 const SEQUENCE = [
-  ['resB', -1], ['shopB', -1], ['towerB', -1], ['shopA', -1], ['resA', -1], ['towerA', -1],
-  ['shopA', 1], ['resA', 1], ['shopB', 1], ['towerA', 1], ['resB', 1], ['towerB', 1],
+  ['resD', -1], ['shopB', -1], ['towerB', -1], ['shopA', -1], ['resB', -1], ['towerA', -1],
+  ['shopC', 1], ['resA', 1], ['shopD', 1], ['towerC', 1], ['resC', 1], ['shopB', 1],
 ];
 const placements = [];
 for (const side of [-1, 1]) {
@@ -502,7 +565,7 @@ for (const key of Object.keys(VARIANTS)) {
 }
 // back rows: city fabric behind the main street
 const backPlan = [
-  [-1, ['resB', -58], ['shopA', -34], ['shopB', -10], ['shopA', 14], ['resB', 34], ['shopB', 56]],
+  [-1, ['resC', -58], ['shopD', -34], ['resA', -10], ['shopA', 14], ['resD', 34], ['shopC', 56]],
 ];
 for (const [side, ...items] of backPlan) {
   for (const [key, x] of items) {
@@ -511,7 +574,7 @@ for (const [side, ...items] of backPlan) {
   }
 }
 // buildings closing the vista at both ends of the street
-for (const [key, x, side] of [['shopB', -84, -1], ['shopA', -84, 1], ['shopA', 84, -1], ['shopB', 84, 1]]) {
+for (const [key, x, side] of [['shopB', -84, -1], ['resA', -84, 1], ['shopA', 84, -1], ['shopC', 84, 1]]) {
   placements.push({ key, side, x });
 }
 const dummy = new THREE.Object3D();
@@ -742,38 +805,50 @@ scene.add(carBodies, carGlass, wheels);
 const uiStyle = document.createElement('style');
 uiStyle.textContent = `
 #ui { position:fixed; inset:auto 0 0 0; z-index:6; display:flex; flex-direction:column; align-items:center;
-  gap:8px; padding:0 10px calc(12px + env(safe-area-inset-bottom)); pointer-events:none; }
-#money { align-self:center; font-size:13px; font-weight:600; color:#eaf4ff; letter-spacing:.3px;
-  background:rgba(8,14,22,.62); border:1px solid rgba(140,180,220,.25); border-radius:999px;
-  padding:6px 14px; backdrop-filter:blur(8px); -webkit-backdrop-filter:blur(8px); font-variant-numeric:tabular-nums; }
-#money.low { color:#ff9a9a; border-color:rgba(255,120,120,.5); }
-#tools { display:flex; gap:7px; pointer-events:auto; flex-wrap:wrap; justify-content:center; max-width:100%; }
-#tools button { font:inherit; font-size:13px; color:#dbe7f3; background:rgba(10,18,28,.72);
-  border:1px solid rgba(140,180,220,.25); border-radius:12px; padding:12px 13px; min-width:64px; min-height:44px;
-  backdrop-filter:blur(10px); -webkit-backdrop-filter:blur(10px); cursor:pointer; }
-#tools button.on { background:rgba(60,150,235,.85); border-color:rgba(160,215,255,.8); color:#fff; }
-#tools button:active { transform:scale(.96); }
+  gap:10px; padding:0 10px calc(14px + env(safe-area-inset-bottom)); pointer-events:none; }
+#moneycard { display:flex; align-items:center; gap:7px; padding:8px 16px; border-radius:14px;
+  background:linear-gradient(180deg, rgba(18,30,44,.92), rgba(10,18,28,.92));
+  border:1px solid rgba(120,190,255,.28); box-shadow:0 6px 22px rgba(0,0,0,.45);
+  font-variant-numeric:tabular-nums; }
+#moneycard .ic { display:flex; color:#7fe0a8; filter:drop-shadow(0 0 6px rgba(120,220,150,.45)); }
+#money { font-size:15px; font-weight:700; color:#eaf6ff; letter-spacing:.4px; }
+#moneycard.low { border-color:rgba(255,120,120,.65); }
+#moneycard.low #money { color:#ff9a9a; }
+#tools { display:flex; gap:6px; pointer-events:auto; max-width:100%; overflow-x:auto; padding:2px 2px 4px;
+  scrollbar-width:none; }
+#tools::-webkit-scrollbar { display:none; }
+#tools button { flex:0 0 auto; width:54px; height:56px; display:flex; flex-direction:column; align-items:center;
+  justify-content:center; gap:3px; font:inherit; color:#cfe0f0; background:linear-gradient(180deg, rgba(22,34,48,.94), rgba(12,20,30,.94));
+  border:1px solid rgba(120,170,220,.22); border-radius:16px; box-shadow:0 4px 14px rgba(0,0,0,.4);
+  cursor:pointer; transition:transform .12s ease, box-shadow .18s ease, border-color .18s ease; }
+#tools button .ic { display:flex; line-height:1; }
+#tools button .lb { font-size:10.5px; letter-spacing:.2px; color:#a8bed2; }
+#tools button.on { background:linear-gradient(180deg, #2f8fe0, #1f6fbe); border-color:rgba(170,220,255,.85);
+  box-shadow:0 0 0 2px rgba(90,180,255,.35), 0 6px 20px rgba(40,140,230,.55); color:#fff; }
+#tools button.on .lb { color:#eaf6ff; }
+#tools button:active { transform:scale(.94); }
+#cam button { font:inherit; font-size:12px; color:#dbe7f3; background:linear-gradient(180deg, rgba(22,34,48,.92), rgba(12,20,30,.92));
+  border:1px solid rgba(120,170,220,.25); border-radius:12px; padding:9px 11px; min-height:40px;
+  box-shadow:0 4px 14px rgba(0,0,0,.35); }
+#cam button:active { transform:scale(.96); }
 `;
 document.head.appendChild(uiStyle);
 const ui = document.createElement('div');
 ui.id = 'ui';
-ui.innerHTML = '<div id="money">$5,000</div><div id="tools">'
-  + '<button data-k="road">طريق</button>'
-  + '<button data-k="res" class="on">سكني</button>'
-  + '<button data-k="shop">تجاري</button>'
-  + '<button data-k="tower">برج</button>'
-  + '<button data-k="tree">شجرة</button>'
-  + '<button data-k="undo">↶ رجوع</button></div>';
+ui.innerHTML = '<div id="moneycard"><span class="ic"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="12" cy="12" r="8"/><path d="M9 9h4a2 2 0 0 1 0 4H9m0 0h4a2 2 0 0 1 0 4H9m1.5-11v11"/></svg></span><span id="money">5,000</span></div><div id="tools">'
+  + '<button data-k="res" class="on"><span class="ic"><svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><path d="M4 11 12 4l8 7"/><path d="M6 10v9h12v-9"/><path d="M10 19v-5h4v5"/></svg></span><span class="lb">سكني</span></button>'
+  + '<button data-k="shop"><span class="ic"><svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><path d="M4 9h16v11H4z"/><path d="M3 9l2-5h14l2 5"/><path d="M9 20v-6h6v6"/></svg></span><span class="lb">تجاري</span></button>'
+  + '<button data-k="tower"><span class="ic"><svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><path d="M7 20V4h10v16"/><path d="M10 8h1M13 8h1M10 11h1M13 11h1M10 14h1M13 14h1"/><path d="M4 20h16"/></svg></span><span class="lb">برج</span></button>'
+  + '<button data-k="tree"><span class="ic"><svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><path d="M12 3l5 6h-3l4 5H6l4-5H7z"/><path d="M12 14v7"/></svg></span><span class="lb">شجرة</span></button>'
+  + '<button data-k="road"><span class="ic"><svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><path d="M6 20 9 4M18 20 15 4"/><path d="M12 6v3M12 12v3M12 18v2"/></svg></span><span class="lb">طريق</span></button>'
+  + '<button data-k="undo"><span class="ic"><svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M9 8H5V4"/><path d="M5 8a8 8 0 1 1-1 6"/></svg></span><span class="lb">رجوع</span></button></div>';
 document.body.appendChild(ui);
 const camBar = document.createElement('div');
 camBar.id = 'cam';
 camBar.innerHTML = '<button id="camtop">من فوق</button><button id="camstreet">من الشارع</button>';
 document.body.appendChild(camBar);
 const camStyle = document.createElement('style');
-camStyle.textContent = '#cam { position:fixed; top:calc(10px + env(safe-area-inset-top)); right:10px; z-index:6; display:flex; gap:6px; }'
-  + '#cam button { font:inherit; font-size:12.5px; min-height:40px; color:#dbe7f3; background:rgba(10,18,28,.72); border:1px solid rgba(140,180,220,.25);'
-  + ' border-radius:11px; padding:8px 11px; backdrop-filter:blur(10px); -webkit-backdrop-filter:blur(10px); }'
-  + '#cam button:active { transform:scale(.96); }';
+camStyle.textContent = '#cam { position:fixed; top:calc(10px + env(safe-area-inset-top)); right:10px; z-index:6; display:flex; gap:6px; }';
 document.head.appendChild(camStyle);
 const camGoal = { pos: null, look: null };
 document.getElementById('camtop').addEventListener('click', () => {
@@ -785,28 +860,27 @@ document.getElementById('camstreet').addEventListener('click', () => {
   camGoal.look = new THREE.Vector3(0, 9, 0);
 });
 const moneyEl = ui.querySelector('#money');
+const moneyCard = ui.querySelector('#moneycard');
 
-// ---------------------------------------------------------------- build state
 let money = 5000;
 let tool = 'res';
 const COST = { res: 900, shop: 1300, tower: 3200, tree: 180, road: 40 };
-const KEYOF = { res: 'resB', shop: 'shopA', tower: 'towerB' };
+const KEYS = { res: RES_KEYS, shop: SHOP_KEYS, tower: TOWER_KEYS };
 const placedItems = [];
-let occupied = [];
-
+const occupied = [];
 function setMoney(v) {
   money = Math.max(0, Math.round(v));
-  moneyEl.textContent = '$' + money.toLocaleString('en-US');
-  moneyEl.className = money < 400 ? 'low' : '';
+  moneyEl.textContent = money.toLocaleString('en-US');
+  moneyCard.className = money < 400 ? 'low' : '';
 }
 setMoney(money);
-
-ui.querySelectorAll('#tools button').forEach((b) => {
-  b.addEventListener('click', () => {
-    const k = b.dataset.k;
+ui.querySelectorAll('#tools button').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    const k = btn.dataset.k;
     if (k === 'undo') { undoLast(); return; }
     tool = k;
-    ui.querySelectorAll('#tools button').forEach((x) => x.classList.toggle('on', x === b));
+    ui.querySelectorAll('#tools button').forEach((x) => x.classList.toggle('on', x === btn));
+    if (k !== 'road' && typeof previewMesh !== 'undefined') previewMesh.visible = false;
   });
 });
 
@@ -831,10 +905,10 @@ function treeGroup() {
 
 function place(kind, x, z) {
   const cost = COST[kind];
-  if (money < cost) { moneyEl.classList.add('low'); setTimeout(() => moneyEl.classList.toggle('low', money < 400), 400); return null; }
+  if (money < cost) { moneyCard.classList.add('low'); setTimeout(() => moneyCard.classList.toggle('low', money < 400), 450); return null; }
   let obj;
   if (kind === 'tree') { obj = treeGroup(); }
-  else { obj = buildingGroup(KEYOF[kind]); }
+  else { const pool = KEYS[kind]; obj = buildingGroup(pool[Math.floor(Math.random() * pool.length)]); }
   obj.position.set(x, 0.02, z);
   obj.rotation.y = z > 0 ? Math.PI : 0;
   obj.scale.set(1, 0.02, 1);
@@ -874,18 +948,21 @@ canvasEl.addEventListener('pointerdown', (e) => {
   downAt = { x: e.clientX, y: e.clientY, t: performance.now() };
   if (tool === 'road') {
     painting = true;
+    controls.enabled = false;
     if (groundAt(e.clientX, e.clientY, hitPoint)) {
       addRoadTile(Math.round(hitPoint.x / TILE), Math.round(hitPoint.z / TILE));
+      updatePreview(hitPoint.x, hitPoint.z);
     }
   }
 });
 canvasEl.addEventListener('pointermove', (e) => {
+  if (!groundAt(e.clientX, e.clientY, hitPoint)) return;
+  updatePreview(hitPoint.x, hitPoint.z);
   if (!painting) return;
-  if (groundAt(e.clientX, e.clientY, hitPoint)) {
-    addRoadTile(Math.round(hitPoint.x / TILE), Math.round(hitPoint.z / TILE));
-  }
+  addRoadTile(Math.round(hitPoint.x / TILE), Math.round(hitPoint.z / TILE));
 });
-canvasEl.addEventListener('pointerup', () => { painting = false; });
+canvasEl.addEventListener('pointerup', () => { painting = false; controls.enabled = true; });
+canvasEl.addEventListener('pointercancel', () => { painting = false; controls.enabled = true; });
 canvasEl.addEventListener('pointerup', (e) => {
   if (!downAt) return;
   const moved = Math.hypot(e.clientX - downAt.x, e.clientY - downAt.y);
@@ -943,64 +1020,225 @@ function onRoad(x, z) {
   return roadTiles.has(tileKey(Math.round(x / TILE), Math.round(z / TILE)));
 }
 
-// ---------------------------------------------------------------- traffic
+// ---------------------------------------------------------------- car models
+function carModel(kind) {
+  const body = [], glass = [], lights = [];
+  const P = (list, w, h, d, x, y, z, ry) => {
+    const g = new THREE.BoxGeometry(w, h, d);
+    if (ry) g.rotateY(ry);
+    g.translate(x, y, z);
+    list.push(g);
+  };
+  const lightBox = (w, h, d, x, y, z, color) => {
+    const g = new THREE.BoxGeometry(w, h, d);
+    g.translate(x, y, z);
+    const n = g.attributes.position.count;
+    const col = new Float32Array(n * 3);
+    const c = new THREE.Color(color);
+    for (let i = 0; i < n; i++) { col[i * 3] = c.r; col[i * 3 + 1] = c.g; col[i * 3 + 2] = c.b; }
+    g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+    lights.push(g);
+  };
+  if (kind === 'sedan') {
+    P(body, 4.30, 0.55, 1.80, 0, 0.62, 0);
+    P(body, 4.05, 0.28, 1.74, 0, 0.95, 0);
+    P(body, 2.30, 0.52, 1.66, -0.10, 1.30, 0);
+    P(body, 1.45, 0.34, 1.62, 1.30, 1.02, 0);
+    P(body, 1.20, 0.30, 1.60, -1.45, 1.00, 0);
+    P(glass, 2.05, 0.40, 1.70, -0.10, 1.33, 0);
+    P(glass, 0.06, 0.34, 1.56, 1.02, 1.30, 0);
+    lightBox(0.10, 0.16, 0.42, 2.14, 0.72, 0.58, 0xfff6e2);
+    lightBox(0.10, 0.16, 0.42, 2.14, 0.72, -0.58, 0xfff6e2);
+    lightBox(0.10, 0.14, 0.36, -2.14, 0.76, 0.6, 0xff2a1a);
+    lightBox(0.10, 0.14, 0.36, -2.14, 0.76, -0.6, 0xff2a1a);
+  } else if (kind === 'hatch') {
+    P(body, 3.75, 0.58, 1.72, 0, 0.62, 0);
+    P(body, 3.55, 0.26, 1.66, 0, 0.94, 0);
+    P(body, 2.10, 0.56, 1.60, -0.25, 1.32, 0);
+    P(body, 1.10, 0.34, 1.58, 1.20, 1.02, 0);
+    P(glass, 1.85, 0.42, 1.64, -0.25, 1.35, 0);
+    lightBox(0.10, 0.18, 0.40, 1.86, 0.74, 0.55, 0xfff6e2);
+    lightBox(0.10, 0.18, 0.40, 1.86, 0.74, -0.55, 0xfff6e2);
+    lightBox(0.10, 0.20, 0.34, -1.86, 0.98, 0.58, 0xff2a1a);
+    lightBox(0.10, 0.20, 0.34, -1.86, 0.98, -0.58, 0xff2a1a);
+  } else if (kind === 'taxi') {
+    P(body, 4.45, 0.56, 1.82, 0, 0.64, 0);
+    P(body, 4.20, 0.28, 1.76, 0, 0.96, 0);
+    P(body, 2.45, 0.54, 1.70, -0.05, 1.32, 0);
+    P(body, 1.40, 0.34, 1.66, 1.40, 1.03, 0);
+    P(glass, 2.20, 0.40, 1.74, -0.05, 1.35, 0);
+    P(body, 0.62, 0.20, 0.42, -0.05, 1.66, 0);
+    lightBox(0.10, 0.16, 0.44, 2.22, 0.74, 0.6, 0xfff6e2);
+    lightBox(0.10, 0.16, 0.44, 2.22, 0.74, -0.6, 0xfff6e2);
+    lightBox(0.10, 0.14, 0.38, -2.22, 0.78, 0.62, 0xff2a1a);
+    lightBox(0.10, 0.14, 0.38, -2.22, 0.78, -0.62, 0xff2a1a);
+  } else if (kind === 'van') {
+    P(body, 4.85, 1.05, 1.90, 0, 1.02, 0);
+    P(body, 4.55, 0.40, 1.86, 0, 1.62, 0);
+    P(body, 1.30, 0.55, 1.80, 1.75, 0.90, 0);
+    P(glass, 0.10, 0.55, 1.72, 2.36, 1.45, 0);
+    P(glass, 1.30, 0.48, 1.86, 1.35, 1.52, 0);
+    P(glass, 1.10, 0.44, 1.86, -0.55, 1.54, 0);
+    lightBox(0.10, 0.20, 0.44, 2.40, 0.80, 0.6, 0xfff6e2);
+    lightBox(0.10, 0.20, 0.44, 2.40, 0.80, -0.6, 0xfff6e2);
+    lightBox(0.10, 0.26, 0.36, -2.42, 1.15, 0.72, 0xff2a1a);
+    lightBox(0.10, 0.26, 0.36, -2.42, 1.15, -0.72, 0xff2a1a);
+  } else {
+    // small truck / pickup
+    P(body, 4.70, 0.70, 1.88, 0, 0.72, 0);
+    P(body, 1.85, 0.90, 1.84, 1.20, 1.42, 0);
+    P(glass, 0.10, 0.62, 1.74, 2.10, 1.55, 0);
+    P(glass, 0.95, 0.52, 1.80, 1.35, 1.58, 0);
+    P(body, 0.16, 0.60, 1.86, 0.15, 1.30, 0);
+    P(body, 2.10, 0.10, 1.86, -1.10, 1.12, 0);
+    P(body, 0.10, 0.55, 1.86, -2.14, 1.35, 0);
+    lightBox(0.10, 0.20, 0.44, 2.34, 0.86, 0.62, 0xfff6e2);
+    lightBox(0.10, 0.20, 0.44, 2.34, 0.86, -0.62, 0xfff6e2);
+    lightBox(0.10, 0.18, 0.36, -2.38, 0.86, 0.7, 0xff2a1a);
+    lightBox(0.10, 0.18, 0.36, -2.38, 0.86, -0.7, 0xff2a1a);
+  }
+  return {
+    body: mergeGeometries(body, false),
+    glass: mergeGeometries(glass, false),
+    lights: mergeGeometries(lights, false),
+  };
+}
+const CAR_KINDS = ['sedan', 'hatch', 'taxi', 'van', 'truck'];
+const carGeos = {};
+for (const k of CAR_KINDS) carGeos[k] = carModel(k);
+const lightMat = new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false });
+const wheelGeo2 = new THREE.CylinderGeometry(0.36, 0.36, 0.26, 12);
+wheelGeo2.rotateZ(Math.PI / 2);
+const CAR_PAINTS = [0x1f2a38, 0xd9dde0, 0x8f1f24, 0x2d4a3e, 0x2b3036, 0x9a7a2e, 0x3a5a8c, 0xc9b98a];
 const laneCars = [];
-{
-  const wheels4 = [];
-  const wg0 = wheelGeo.clone();
-  for (const p of [[1.45, 0.85], [1.45, -0.85], [-1.45, 0.85], [-1.45, -0.85]]) {
-    const w = wg0.clone(); w.translate(p[0], 0.36, p[1]); wheels4.push(w);
-  }
-  const wheelsGeo = mergeGeometries(wheels4, false);
-  for (let i = 0; i < 7; i++) {
-    const g = new THREE.Group();
-    const paint = new THREE.MeshStandardMaterial({ color: CAR_COLORS[(i + 2) % CAR_COLORS.length], metalness: 0.55, roughness: 0.3, envMapIntensity: 1.25 });
-    const body = new THREE.Mesh(carBodyGeo, paint); body.castShadow = true; body.receiveShadow = true;
-    const glass = new THREE.Mesh(carGlassGeo, M.glass);
-    const wh = new THREE.Mesh(wheelsGeo, M.dark); wh.castShadow = false;
-    g.add(body, glass, wh);
-    const gx = -11 + i * 3;
-    g.position.set(gx * TILE, 0, 0);
-    g.rotation.y = i % 2 === 0 ? Math.PI : 0;
-    g.userData = {
-      gx, gz: 0,
-      dx: i % 2 === 0 ? -1 : 1, dz: 0,
-      speed: 6.5 + (i % 4) * 1.5,
-      v: 0,
-    };
-    scene.add(g);
-    laneCars.push(g);
-  }
+const carWheels = new THREE.InstancedMesh(wheelGeo2, M.dark, 7 * 4);
+carWheels.castShadow = true;
+carWheels.frustumCulled = false;
+scene.add(carWheels);
+for (let i = 0; i < 7; i++) {
+  const kind = CAR_KINDS[i % CAR_KINDS.length];
+  const g = new THREE.Group();
+  const paint = new THREE.MeshStandardMaterial({
+    color: kind === 'taxi' ? 0xe0b52a : CAR_PAINTS[i % CAR_PAINTS.length],
+    metalness: 0.6, roughness: 0.28, envMapIntensity: 1.3,
+  });
+  const body = new THREE.Mesh(carGeos[kind].body, paint);
+  body.castShadow = true; body.receiveShadow = true;
+  const glass = new THREE.Mesh(carGeos[kind].glass, M.glass);
+  const lights = new THREE.Mesh(carGeos[kind].lights, lightMat);
+  g.add(body, glass, lights);
+  const gx = -11 + i * 3;
+  g.position.set(gx * TILE, 0, 0);
+  g.rotation.y = i % 2 === 0 ? -Math.PI / 2 : Math.PI / 2;
+  g.userData = { gx, gz: 0, dx: i % 2 === 0 ? -1 : 1, dz: 0, speed: 6.5 + (i % 4) * 1.5, v: 0, wheelSpin: 0 };
+  scene.add(g);
+  laneCars.push(g);
 }
 
 // ---------------------------------------------------------------- pedestrians
-const PED_N = 10;
-const pedBodyGeo = new THREE.CapsuleGeometry(0.21, 0.86, 3, 7);
-const pedHeadGeo = new THREE.SphereGeometry(0.15, 7, 5);
-const pedBodies = new THREE.InstancedMesh(pedBodyGeo, new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.85, metalness: 0.0 }), PED_N);
-const pedHeads = new THREE.InstancedMesh(pedHeadGeo, new THREE.MeshStandardMaterial({ color: 0xd9b48f, roughness: 0.9 }), PED_N);
-pedBodies.castShadow = true; pedHeads.castShadow = false;
-pedBodies.frustumCulled = false; pedHeads.frustumCulled = false;
-scene.add(pedBodies, pedHeads);
-const PED_COLORS = [0x334a6b, 0x7a3038, 0x3b5c46, 0x6b5a3a, 0x2e2e34, 0x8a8f96, 0x4a3b63, 0x1f4a52];
+const PED_N = 12;
+const pedBodyGeo = new THREE.CapsuleGeometry(0.19, 0.52, 3, 7);
+const pedHeadGeo = new THREE.SphereGeometry(0.135, 8, 6);
+const pedLimbGeo = new THREE.BoxGeometry(0.10, 0.52, 0.11);
+pedLimbGeo.translate(0, -0.26, 0);
+const pedLegGeo = new THREE.BoxGeometry(0.13, 0.56, 0.13);
+pedLegGeo.translate(0, -0.28, 0);
+const clothesMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.88, metalness: 0.0 });
+const skinMat = new THREE.MeshStandardMaterial({ color: 0xd3a882, roughness: 0.85 });
+const trouserMat = new THREE.MeshStandardMaterial({ color: 0x2b3240, roughness: 0.9 });
+const pedTorso = new THREE.InstancedMesh(pedBodyGeo, clothesMat, PED_N);
+const pedHead = new THREE.InstancedMesh(pedHeadGeo, skinMat, PED_N);
+const pedArms = new THREE.InstancedMesh(pedLimbGeo, clothesMat, PED_N * 2);
+const pedLegs = new THREE.InstancedMesh(pedLegGeo, trouserMat, PED_N * 2);
+[pedTorso, pedHead, pedArms, pedLegs].forEach((m) => { m.castShadow = true; m.frustumCulled = false; scene.add(m); });
+const PED_COLORS = [0x334a6b, 0x7a3038, 0x3b5c46, 0x6b5a3a, 0x2e2e34, 0x8a8f96, 0x4a3b63, 0x1f4a52, 0xa8542f, 0x505f2e];
 const peds = [];
 {
   const c = new THREE.Color();
   for (let i = 0; i < PED_N; i++) {
     const side = i % 2 === 0 ? 1 : -1;
     peds.push({
-      x: -60 + i * 12 + (i % 3) * 2,
-      z: side * (ROAD_W / 2 + 1.5 + (i % 3) * 0.9),
+      x: -62 + i * 11 + (i % 3) * 2,
+      z: side * (ROAD_W / 2 + 1.6 + (i % 3) * 0.85),
       dir: i % 4 < 2 ? 1 : -1,
-      speed: 1.15 + (i % 5) * 0.14,
+      speed: 1.1 + (i % 5) * 0.16,
       phase: i * 1.7,
+      h: 0.92 + ((i * 7) % 5) * 0.035,
     });
     c.setHex(PED_COLORS[i % PED_COLORS.length]);
-    pedBodies.setColorAt(i, c);
+    pedTorso.setColorAt(i, c);
+    pedArms.setColorAt(i * 2, c);
+    pedArms.setColorAt(i * 2 + 1, c);
   }
-  pedBodies.instanceColor.needsUpdate = true;
+  pedTorso.instanceColor.needsUpdate = true;
+  pedArms.instanceColor.needsUpdate = true;
 }
-drawCalls += 2 + laneCars.length * 3;
+drawCalls += 7 * 4 + 4;
+// ---------------------------------------------------------------- shop signage
+function signTex(s) {
+  const c = document.createElement('canvas');
+  c.width = 512; c.height = 160;
+  const g = c.getContext('2d');
+  g.fillStyle = s.bg; g.fillRect(0, 0, 512, 160);
+  g.strokeStyle = 'rgba(255,255,255,0.30)'; g.lineWidth = 6; g.strokeRect(7, 7, 498, 146);
+  g.fillStyle = s.fg; g.font = 'bold 72px Tahoma, Arial, sans-serif';
+  g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.fillText(s.t, 256, 86);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = Math.min(8, MAXANISO);
+  return t;
+}
+const SIGN_WORDS = [
+  { t: 'كافيه', bg: '#16324a', fg: '#ffe6a8' },
+  { t: 'مطعم', bg: '#4e1620', fg: '#ffd9a0' },
+  { t: 'سوبر ماركت', bg: '#12402c', fg: '#c9ffd9' },
+  { t: 'صيدلية', bg: '#0f3a4c', fg: '#b6f0ff' },
+  { t: 'مخبز', bg: '#4d3310', fg: '#ffe2b0' },
+  { t: 'محل ملابس', bg: '#341a4a', fg: '#f0d0ff' },
+];
+{
+  const shops = placements.filter((p) => SPECS[p.key].cat === 'shop');
+  SIGN_WORDS.forEach((s, si) => {
+    const mine = shops.filter((p, i) => i % SIGN_WORDS.length === si);
+    if (!mine.length) return;
+    const t = signTex(s);
+    const mat = new THREE.MeshStandardMaterial({
+      map: t, emissiveMap: t, emissive: 0xffffff, emissiveIntensity: 1.35,
+      roughness: 0.55, metalness: 0.0,
+    });
+    const geo = new THREE.PlaneGeometry(2.7, 0.84);
+    const m = new THREE.InstancedMesh(geo, mat, mine.length);
+    mine.forEach((p, i) => {
+      dummy.position.set(p.x, 4.32, p.side * (ROAD_W / 2 + WALK_W + 0.09));
+      dummy.rotation.set(0, p.side === 1 ? Math.PI : 0, 0);
+      dummy.scale.set(Math.min(1, (VARIANTS[p.key].w - 2.4) / 2.7), 1, 1);
+      dummy.updateMatrix();
+      m.setMatrixAt(i, dummy.matrix);
+    });
+    m.instanceMatrix.needsUpdate = true;
+    m.castShadow = false;
+    scene.add(m);
+    drawCalls++;
+  });
+}
+
+// ---------------------------------------------------------------- road preview
+const previewGeo = new THREE.PlaneGeometry(TILE * 0.96, TILE * 0.96);
+previewGeo.rotateX(-Math.PI / 2);
+const previewMat = new THREE.MeshBasicMaterial({ color: 0x35d07a, transparent: true, opacity: 0.42, depthWrite: false });
+const previewMesh = new THREE.Mesh(previewGeo, previewMat);
+previewMesh.visible = false;
+previewMesh.renderOrder = 2;
+scene.add(previewMesh);
+function updatePreview(x, z) {
+  if (tool !== 'road') { previewMesh.visible = false; return; }
+  const gx = Math.round(x / TILE), gz = Math.round(z / TILE);
+  const free = !roadTiles.has(tileKey(gx, gz)) && money >= COST.road;
+  previewMesh.position.set(gx * TILE, 0.03, gz * TILE);
+  previewMat.color.setHex(free ? 0x35d07a : 0xe0554b);
+  previewMesh.visible = true;
+}
 
 // ---------------------------------------------------------------- per-frame update
 let simTime = 0;
@@ -1018,6 +1256,7 @@ function updateDynamic(dt) {
     }
   }
   // cars follow the painted road grid
+  let wi = 0;
   for (const c of laneCars) {
     const d = c.userData;
     const nx = d.gx + d.dx, nz = d.gz + d.dz;
@@ -1037,7 +1276,7 @@ function updateDynamic(dt) {
       const oz = o.position.z - c.position.z;
       const ahead = ox * d.dx + oz * d.dz;
       const side = Math.abs(ox * d.dz - oz * d.dx);
-      if (ahead > 0 && ahead < 11 && side < 2.6) targetSpeed = 0;
+      if (ahead > 0 && ahead < 11 && side < 2.8) targetSpeed = 0;
     }
     d.v += (targetSpeed - d.v) * Math.min(1, dt * 2.2);
     if (dist > 0.001) {
@@ -1053,31 +1292,72 @@ function updateDynamic(dt) {
         if (onRoad((d.gx + ndx) * TILE, (d.gz + ndz) * TILE)) { d.dx = ndx; d.dz = ndz; break; }
       }
     }
+    // wheels
+    d.wheelSpin += (d.v / 0.36) * dt;
+    const cosY = Math.cos(c.rotation.y), sinY = Math.sin(c.rotation.y);
+    for (let w = 0; w < 4; w++) {
+      const lx = (w < 2 ? 1.42 : -1.42), lz = (w % 2 === 0 ? 0.86 : -0.86);
+      const wx = c.position.x + lx * cosY + lz * sinY;
+      const wz = c.position.z - lx * sinY + lz * cosY;
+      dummy.position.set(wx, 0.36, wz);
+      dummy.rotation.set(d.wheelSpin, c.rotation.y, 0, 'YXZ');
+      dummy.scale.set(1, 1, 1);
+      dummy.updateMatrix();
+      carWheels.setMatrixAt(wi++, dummy.matrix);
+    }
   }
+  carWheels.instanceMatrix.needsUpdate = true;
+  // pedestrians with a simple walk cycle
+  for (let i = 0; i < peds.length; i++) {
+    const p = peds[i];
+    p.x += p.dir * p.speed * dt;
+    if (p.x > 74) p.x = -74;
+    if (p.x < -74) p.x = 74;
+    const step = Math.sin(simTime * 4.6 * p.speed + p.phase);
+    const bob = Math.abs(step) * 0.035;
+    const faceY = p.dir > 0 ? Math.PI / 2 : -Math.PI / 2;
+    const s = p.h;
+    dummy.position.set(p.x, 0.19 + (0.98 + bob) * s, p.z);
+    dummy.rotation.set(0, faceY, 0);
+    dummy.scale.set(s, s, s);
+    dummy.updateMatrix();
+    pedTorso.setMatrixAt(i, dummy.matrix);
+    dummy.position.set(p.x, 0.19 + (1.58 + bob) * s, p.z);
+    dummy.updateMatrix();
+    pedHead.setMatrixAt(i, dummy.matrix);
+    for (let a = 0; a < 2; a++) {
+      const sideSign = a === 0 ? 1 : -1;
+      const swing = step * sideSign * 0.55;
+      dummy.position.set(
+        p.x + Math.cos(faceY) * sideSign * 0.26 * s,
+        0.19 + (1.30 + bob) * s,
+        p.z - Math.sin(faceY) * sideSign * 0.26 * s
+      );
+      dummy.rotation.set(swing, faceY, 0, 'YXZ');
+      dummy.scale.set(s, s, s);
+      dummy.updateMatrix();
+      pedArms.setMatrixAt(i * 2 + a, dummy.matrix);
+      const legSwing = -swing * 0.9;
+      dummy.position.set(
+        p.x + Math.cos(faceY) * sideSign * 0.12 * s,
+        0.19 + (0.78 + bob) * s,
+        p.z - Math.sin(faceY) * sideSign * 0.12 * s
+      );
+      dummy.rotation.set(legSwing, faceY, 0, 'YXZ');
+      dummy.updateMatrix();
+      pedLegs.setMatrixAt(i * 2 + a, dummy.matrix);
+    }
+  }
+  pedTorso.instanceMatrix.needsUpdate = true;
+  pedHead.instanceMatrix.needsUpdate = true;
+  pedArms.instanceMatrix.needsUpdate = true;
+  pedLegs.instanceMatrix.needsUpdate = true;
   // camera presets
   if (camGoal.pos) {
     camera.position.lerp(camGoal.pos, Math.min(1, dt * 3.2));
     controls.target.lerp(camGoal.look, Math.min(1, dt * 3.2));
     if (camera.position.distanceTo(camGoal.pos) < 0.6) camGoal.pos = null;
   }
-  // pedestrians
-  for (let i = 0; i < peds.length; i++) {
-    const p = peds[i];
-    p.x += p.dir * p.speed * dt;
-    if (p.x > 72) p.x = -72;
-    if (p.x < -72) p.x = 72;
-    const bob = Math.abs(Math.sin(simTime * 4.2 + p.phase)) * 0.045;
-    dummy.position.set(p.x, 0.19 + 0.72 + bob, p.z);
-    dummy.rotation.set(0, p.dir > 0 ? Math.PI / 2 : -Math.PI / 2, 0);
-    dummy.scale.set(1, 1, 1);
-    dummy.updateMatrix();
-    pedBodies.setMatrixAt(i, dummy.matrix);
-    dummy.position.set(p.x, 0.19 + 1.46 + bob, p.z);
-    dummy.updateMatrix();
-    pedHeads.setMatrixAt(i, dummy.matrix);
-  }
-  pedBodies.instanceMatrix.needsUpdate = true;
-  pedHeads.instanceMatrix.needsUpdate = true;
 }
 window.__build = { place, undoLast, addRoadTile, roadTiles, camGoal, get money() { return money; }, get placed() { return placedItems.length; }, setTool: (k) => { tool = k; } };
 
