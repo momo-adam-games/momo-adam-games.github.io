@@ -99,7 +99,7 @@
 </script>
 <div id="hud">starting…</div>
 <div id="loading"><div id="loadstate"></div><div>building city block…</div><div class="bar"><i></i></div></div>
-<div id="ver">v69</div>
+<div id="ver">v70</div>
 <div id="err"></div>
 <script type="importmap">
 { "imports": {
@@ -4865,6 +4865,7 @@ setInterval(() => {
 }, 600);
 function setZoneMode(on) {
   zoneMode = !!on;
+  if (on && window.__cityPanel) window.__cityPanel.close();
   zPanel.style.display = zoneMode ? 'flex' : 'none';
   zCursor.visible = false;
   zCursorOn = false;
@@ -5489,11 +5490,11 @@ window.__dbg = function () {
   const stat = (label, val) => '<div style="flex:1 1 45%;background:rgba(20,34,48,.85);border:1px solid rgba(60,90,115,.7);'
     + 'border-radius:10px;padding:7px 9px"><span style="display:block;color:#93aec2;font-size:10px">' + label + '</span>'
     + '<b style="font-size:15px;color:#8fe0b2">' + val + '</b></div>';
-  const bar = (label, v) => '<div style="display:flex;align-items:center;gap:8px;margin:3px 0">'
+  const bar = (label, v, empty) => '<div style="display:flex;align-items:center;gap:8px;margin:3px 0">'
     + '<span style="width:78px;color:#9fb6c9;font-size:11px">' + label + '</span>'
     + '<div style="flex:1;height:7px;background:rgba(255,255,255,.12);border-radius:6px;overflow:hidden">'
-    + '<i style="display:block;height:100%;width:' + Math.round(v * 100) + '%;background:linear-gradient(90deg,#d29a46,#5ad09b)"></i></div>'
-    + '<span style="width:34px;text-align:left;font-size:11px;color:#cfe2f5">' + Math.round(v * 100) + '%</span></div>';
+    + '<i style="display:block;height:100%;width:' + (empty ? 0 : Math.round(v * 100)) + '%;background:linear-gradient(90deg,#d29a46,#5ad09b)"></i></div>'
+    + '<span style="width:34px;text-align:left;font-size:11px;color:#cfe2f5">' + (empty ? '—' : Math.round(v * 100) + '%') + '</span></div>';
 
   const ECON = { res: 10, biz: 12 };   // percent, set by the sliders below
   // municipal demand: people and jobs consume, plants and roads supply
@@ -5552,6 +5553,7 @@ window.__dbg = function () {
     const cov = (typeof COVER !== 'undefined') ? COVER : {};
     const e0 = econNumbers();
     const m0 = municipal();
+    const noDem = (m0.res + m0.jobs) <= 0;   // nothing built yet: no consumption to score
     panel.innerHTML = '<div style="display:flex;align-items:center;gap:8px">'
       + '<b style="flex:1;font:800 14px/1 system-ui">إدارة المدينة</b>'
       + '<button id="cityClose" style="padding:8px 12px;border-radius:10px;border:1px solid rgba(150,90,80,.8);'
@@ -5577,13 +5579,15 @@ window.__dbg = function () {
       + ' · مصروف: -$' + e0.upkeep.toLocaleString('en-US')
       + ' · الصافي: ' + (e0.net >= 0 ? '+' : '-') + '$' + Math.abs(e0.net).toLocaleString('en-US') + '</div>'
       + '<div style="color:#86c9ff;font-weight:800;margin-top:4px">الطلب البلدي (استهلاك / سعة)</div>'
-      + bar('مياه', m0.rW) + bar('كهرباء', m0.rP) + bar('قمامة', m0.rG)
+      + bar('مياه', m0.rW, noDem) + bar('كهرباء', m0.rP, noDem) + bar('قمامة', m0.rG, noDem)
       + '<div style="color:#cfe2f5">مياه: ' + Math.round(m0.demW) + ' / ' + Math.round(m0.supW)
       + ' · كهرباء: ' + Math.round(m0.demP) + ' / ' + Math.round(m0.supP)
       + ' · قمامة: ' + Math.round(m0.demG) + ' / ' + Math.round(m0.supG) + ' (طول الطرق ' + Math.round(m0.roadLen) + ' م)</div>'
-      + (m0.rW < 1 || m0.rP < 1 || m0.rG < 1
-        ? '<div style="color:#ffb3a3">نقص: ' + (m0.rW < 1 ? 'مياه ' : '') + (m0.rP < 1 ? 'كهرباء ' : '') + (m0.rG < 1 ? 'قمامة' : '') + '</div>'
-        : '<div style="color:#9ae6a6">كل الخدمات مغطية الاستهلاك</div>')
+      + (noDem
+        ? '<div style="color:#8da6b8">لسه مفيش سكان ولا وظايف — مفيش استهلاك يتقاس</div>'
+        : (m0.rW < 1 || m0.rP < 1 || m0.rG < 1
+          ? '<div style="color:#ffb3a3">نقص: ' + (m0.rW < 1 ? 'مياه ' : '') + (m0.rP < 1 ? 'كهرباء ' : '') + (m0.rG < 1 ? 'قمامة' : '') + '</div>'
+          : '<div style="color:#9ae6a6">كل الخدمات مغطية الاستهلاك</div>'))
       + '<div style="color:#cfe2f5">درجة الخدمة: ' + Math.round(m0.service * 100) + '% — بتضرب دخل الضرائب</div>'
       + '<div style="color:#86c9ff;font-weight:800;margin-top:4px">الخدمات (تغطية فعلية)</div>'
       + bar('تعليم', cov.edu || 0) + bar('صحة', cov.health || 0) + bar('أمان', cov.safety || 0)
@@ -5595,14 +5599,15 @@ window.__dbg = function () {
       + bar('طلب سكني', zoneDemand.R) + bar('طلب تجاري', zoneDemand.C)
       + bar('طلب صناعي', zoneDemand.I) + bar('طلب إداري', zoneDemand.O)
       + '<div style="color:#8da6b8;font-size:10px;margin-top:4px">كل رقم هنا مقروء من المحاكاة نفسها: السكان من المباني المكتملة، '
-      + 'والتغطية من تغطية الخدمات الفعلية، والطلب من نسبة الإشغال والوظايف. مفيش ضرائب ولا ميزانية دورية في البناء ده، '
-      + 'فمفيش مؤشرات ليها هنا بدل ما نعرض أرقام وهمية.</div>';
+      + 'والتغطية من تغطية الخدمات الفعلية، والطلب من نسبة الإشغال والوظايف. الميزانية بتتحرك كل دقيقة بنفس الأرقام اللي فوق.</div>';
     panel.querySelector('#cityClose').addEventListener('click', (e) => { e.stopPropagation(); toggle(false); });
     const tr = panel.querySelector('#taxRes'), tb = panel.querySelector('#taxBiz');
     if (tr) tr.addEventListener('input', () => { ECON.res = +tr.value; render(); });
     if (tb) tb.addEventListener('input', () => { ECON.biz = +tb.value; render(); });
   }
   function toggle(open) {
+    // both panels live in the same bottom slot, so opening one closes the other
+    if (open && typeof zoneMode !== 'undefined' && zoneMode && typeof setZoneMode === 'function') setZoneMode(false);
     panel.classList.toggle('open', !!open);
     panel.style.display = open ? 'block' : 'none';
     btn.textContent = open ? '🏙️ إغلاق' : '🏙️ إدارة';
@@ -5660,7 +5665,7 @@ function updateHud(now) {
   hudState.tris = info.triangles;
   hudState.calls = info.calls;
   hudEl.textContent = 'FPS ' + String(hudState.fps).padStart(3, ' ') + '  ·  ' + hudState.ms.toFixed(1) + ' ms\n'
-    + (hudState.tris / 1000).toFixed(0) + 'k tris  ·  ' + hudState.calls + ' calls  ·  ' + quality + '  ·  v69' + (placedItems.length ? '·' + placedItems.length : '');
+    + (hudState.tris / 1000).toFixed(0) + 'k tris  ·  ' + hudState.calls + ' calls  ·  ' + quality + '  ·  v70' + (placedItems.length ? '·' + placedItems.length : '');
   hudEl.className = hudState.fps < 30 ? 'warn' : '';
 }
 const STARTED_AT = performance.now();
