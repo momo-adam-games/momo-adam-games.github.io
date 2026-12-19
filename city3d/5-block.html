@@ -1402,6 +1402,7 @@ canvasEl.addEventListener('pointerup', (e) => {
   downAt = null;
   if (moved > 9 || dur > 420) return;
   if (!tool || tool === 'road') return;
+  if (window.__dragMode && typeof ALL_ITEMS !== 'undefined' && ALL_ITEMS[tool]) return; // drag-to-size handles it
   if (!groundAt(e.clientX, e.clientY, hitPoint)) return;
   const x = Math.round(hitPoint.x / 2) * 2;
   const z = Math.round(hitPoint.z / 2) * 2;
@@ -1419,6 +1420,93 @@ canvasEl.addEventListener('pointerup', (e) => {
   if (made) { ghost.visible = false; exitBuild(); }
   else toast('مش عارف أحطه هنا');
 });
+
+// ---------------------------------------------------------------- drag to size
+// one tap on a card starts draw mode; the first touch on the ground sets the
+// corner, dragging sets width x depth, lifting the finger commits.
+const drawState = { on: false, x0: 0, z0: 0, x1: 0, z1: 0, w: 0, d: 0 };
+const MIN_SIDE = 6, MAX_SIDE = 60;
+const sizeHud = document.createElement('div');
+sizeHud.style.cssText = 'position:fixed;left:50%;transform:translateX(-50%);bottom:126px;background:rgba(10,14,18,.88);color:#eaf2f6;padding:7px 13px;border-radius:12px;font:600 13px/1.6 system-ui,sans-serif;display:none;z-index:45;direction:rtl;border:1px solid rgba(255,255,255,.16);white-space:nowrap';
+document.body.appendChild(sizeHud);
+window.__dragMode = new URLSearchParams(location.search).get('drag') === '1';
+function buildToolActive() {
+  return !!(window.__dragMode && tool && tool !== 'road' && typeof ALL_ITEMS !== 'undefined' && ALL_ITEMS[tool]);
+}
+function fmt(n) { return String(Math.round(n)); }
+function dragCost(w, d) {
+  const it = ALL_ITEMS[tool]; if (!it) return 0;
+  const g = ghostForItem(tool);
+  const base = Math.max(1, (g ? g.w : 8) * (g ? g.d : 8));
+  return Math.max(50, Math.round(it.cost * (w * d) / base / 50) * 50);
+}
+function dragPop(w, d) {
+  const it = ALL_ITEMS[tool]; if (!it || !it.pop) return 0;
+  const g = ghostForItem(tool);
+  const base = Math.max(1, (g ? g.w : 8) * (g ? g.d : 8));
+  return Math.max(0, Math.round(it.pop * (w * d) / base));
+}
+function updateDragGhost() {
+  const w = drawState.w, d = drawState.d;
+  const cx = (drawState.x0 + drawState.x1) / 2, cz = (drawState.z0 + drawState.z1) / 2;
+  const g = ghostForItem(tool);
+  if (!g) return;
+  const tooSmall = w < MIN_SIDE || d < MIN_SIDE;
+  const why = tooSmall ? 'small' : footprintBlocked(cx, cz, w, d);
+  ghost.visible = true;
+  ghost.position.set(cx, g.h / 2 + 0.05, cz);
+  ghostBox.scale.set(w, g.h, d);
+  ghostWire.scale.set(w + 0.12, g.h + 0.12, d + 0.12);
+  const bad = !!why;
+  ghostMat.color.setHex(bad ? 0xff6a55 : 0x6ef2a0);
+  ghostEdge.color.setHex(bad ? 0xff9d86 : 0x9dffc4);
+  const cost = dragCost(w, d), pop = dragPop(w, d);
+  sizeHud.style.display = 'block';
+  sizeHud.innerHTML = fmt(w) + 'م × ' + fmt(d) + 'م · ' + fmt(w * d) + 'م² · ' + cost.toLocaleString('en-US') + (pop ? ' · ' + pop + ' ساكن' : '') +
+    (tooSmall ? ' · صغّرها أكتر ما ينفعش' : why === 'road' ? ' · على الطريق' : why === 'occupied' ? ' · مكان مشغول' : '');
+}
+canvasEl.addEventListener('pointerdown', (e) => {
+  window.__pd = (window.__pd || 0) + 1;
+  window.__pdWhy = (buildToolActive() ? 'active' : ('tool=' + tool)) + ':' + Math.round(e.clientX) + ',' + Math.round(e.clientY);
+  if (!buildToolActive()) return;
+  e.stopPropagation(); e.preventDefault();
+  if (!groundAt(e.clientX, e.clientY, hitPoint)) return;
+  controls.enabled = false;
+  window.__pdWhy = 'ground';
+  drawState.on = true;
+  drawState.x0 = drawState.x1 = Math.round(hitPoint.x);
+  drawState.z0 = drawState.z1 = Math.round(hitPoint.z);
+  drawState.w = drawState.d = 0;
+  updateDragGhost();
+}, true);
+canvasEl.addEventListener('pointermove', (e) => {
+  if (!drawState.on) return;
+  e.stopPropagation();
+  if (!groundAt(e.clientX, e.clientY, hitPoint)) return;
+  let x1 = Math.round(hitPoint.x), z1 = Math.round(hitPoint.z);
+  const dx = x1 - drawState.x0, dz = z1 - drawState.z0;
+  drawState.w = Math.min(MAX_SIDE, Math.abs(dx));
+  drawState.d = Math.min(MAX_SIDE, Math.abs(dz));
+  drawState.x1 = drawState.x0 + Math.sign(dx || 1) * drawState.w;
+  drawState.z1 = drawState.z0 + Math.sign(dz || 1) * drawState.d;
+  updateDragGhost();
+}, true);
+canvasEl.addEventListener('pointerup', (e) => {
+  if (!drawState.on) return;
+  e.stopPropagation();
+  drawState.on = false;
+  controls.enabled = true;
+  sizeHud.style.display = 'none';
+  const w = drawState.w, d = drawState.d;
+  const cx = (drawState.x0 + drawState.x1) / 2, cz = (drawState.z0 + drawState.z1) / 2;
+  if (w < MIN_SIDE || d < MIN_SIDE) { ghost.visible = false; toast('المساحة صغيرة — اسحب أوسع من ' + MIN_SIDE + 'م'); return; }
+  const why = footprintBlocked(cx, cz, w, d);
+  if (why === 'road') { ghost.visible = false; toast('مش هنا — هيعدي على الطريق'); return; }
+  if (why === 'occupied') { ghost.visible = false; toast('المكان مشغول'); return; }
+  const made = placeAny(tool, cx, cz, { w, d });
+  ghost.visible = false;
+  if (made) exitBuild(); else toast('مش عارف أحطه هنا');
+}, true);
 
 // ghost follows the finger while a building is selected
 canvasEl.addEventListener('pointermove', (e) => {
@@ -2444,11 +2532,17 @@ function catalogModel(item) {
 
 // ---- placement
 let catalogUpkeep = 0;
-function placeAny(kind, x, z) {
+function placeAny(kind, x, z, dims) {
   const item = ALL_ITEMS[kind];
   if (!item) return place(kind, x, z);
   if (!window.__noUnlock && POP.residents < item.unlock) return null;
-  if (money < item.cost) { moneyCard.classList.add('low'); setTimeout(() => moneyCard.classList.toggle('low', money < 400), 450); return null; }
+  let cost = item.cost;
+  if (dims) {
+    const gg = ghostForItem(kind);
+    const base = Math.max(1, (gg ? gg.w : 8) * (gg ? gg.d : 8));
+    cost = Math.max(50, Math.round(item.cost * (dims.w * dims.d) / base / 50) * 50);
+  }
+  if (money < cost) { moneyCard.classList.add('low'); setTimeout(() => moneyCard.classList.toggle('low', money < 400), 450); return null; }
   const obj = catalogModel(item);
   const bb0 = new THREE.Box3().setFromObject(obj);
   const fw = Math.max(3, bb0.max.x - bb0.min.x), fd = Math.max(3, bb0.max.z - bb0.min.z);
@@ -2460,11 +2554,12 @@ function placeAny(kind, x, z) {
   obj.position.set(x, gy + 0.02, z);
   obj.rotation.y = z > 0 ? Math.PI : 0;
   obj.scale.set(1, 0.02, 1);
-  obj.userData = { born: performance.now(), kind: 'cat', cat: item.cat, item: item.id, cost: item.cost, x, z, gy, key: 'tree' === item.id ? 'tree' : 'cat' };
+  if (dims) obj.scale.set(Math.max(0.35, dims.w / fw), 1, Math.max(0.35, dims.d / fd));
+  obj.userData = { born: performance.now(), kind: 'cat', cat: item.cat, item: item.id, cost, x, z, gy, key: 'tree' === item.id ? 'tree' : 'cat' };
   scene.add(obj);
   placedItems.push(obj);
-  occupied.push({ x, z, r: Math.max(5, fw / 2), halfW: fw / 2, halfD: fd / 2 });
-  setMoney(money - item.cost);
+  occupied.push({ x, z, r: Math.max(5, fw / 2), halfW: (dims ? dims.w : fw) / 2, halfD: (dims ? dims.d : fd) / 2 });
+  setMoney(money - cost);
   renderer.shadowMap.needsUpdate = true;
   if (typeof startBuildAnim === 'function') startBuildAnim(obj);
   return obj;
@@ -2594,7 +2689,7 @@ if (new URLSearchParams(location.search).get('demo2')) {
 
 // ---------------------------------------------------------------- roads v2: segments
 window.__roadV2 = true;
-const ROAD_W2 = 8;
+const ROAD_W2 = 7.5;
 const SEG_COST = 12;          // per metre
 const ROADS = [];
 const roadAsphalt = new THREE.MeshStandardMaterial({ map: M.asphalt.map, normalMap: M.asphalt.normalMap, roughnessMap: M.asphalt.roughnessMap, roughness: 1, metalness: 0, color: 0x6f767c });
@@ -2775,6 +2870,8 @@ function rebuildRoads() {
   const fil = [];
   for (const jn of joints) {
     if (!jn.members || jn.members.length < 2) continue;
+    // only fillet where two roads END at this junction; a crossing mid-span must stay plain asphalt
+    if (!jn.members.every((mb) => mb.m <= 1.6)) continue;
     const info = jn.members.map((mb) => {
       const r = ROADS[mb.i], L = lenOf(r);
       const away = mb.d <= L / 2 ? 1 : -1;
@@ -2792,6 +2889,43 @@ function rebuildRoads() {
         geo.translate(jn.x, 0.115, jn.z);
         fil.push(geo);
       }
+    }
+  }
+  // rounded caps on dead ends: asphalt half disc + matching kerb arc
+  const capGeos = [];
+  for (let i = 0; i < ROADS.length; i++) {
+    const r = ROADS[i], L = lenOf(r);
+    if (L < 2) continue;
+    const ux = (r.x2 - r.x1) / L, uz = (r.z2 - r.z1) / L;
+    const off = 0.06 + ((i * 7) % 23) * 0.0007;
+    for (const end of [0, 1]) {
+      const ex = end ? r.x2 : r.x1, ez = end ? r.z2 : r.z1;
+      const nx = end ? ux : -ux, nz = end ? uz : -uz;
+      let joined = false;
+      for (const jn of joints) {
+        if (Math.hypot(jn.x - ex, jn.z - ez) < 2.0) { joined = true; break; }
+      }
+      if (joined) continue;
+      const ang = Math.atan2(-nz, nx);
+      const disc = new THREE.CircleGeometry(HW, 18, -Math.PI / 2, Math.PI);
+      disc.rotateX(-Math.PI / 2);
+      disc.rotateY(ang);
+      disc.translate(ex, off, ez);
+      capGeos.push(disc);
+      const kerb = new THREE.RingGeometry(HW, HW + 1.7, 18, 1, -Math.PI / 2, Math.PI);
+      kerb.rotateX(-Math.PI / 2);
+      kerb.rotateY(ang);
+      kerb.translate(ex, off + 0.05, ez);
+      fil.push(kerb);
+    }
+  }
+  if (capGeos.length && segMesh) {
+    const mgc = mergeGeometries(capGeos, false);
+    capGeos.forEach((g) => g.dispose());
+    if (mgc) {
+      const capMesh = new THREE.Mesh(mgc, segMesh.material);
+      capMesh.receiveShadow = true;
+      scene.add(capMesh);
     }
   }
   if (filletMesh) { scene.remove(filletMesh); filletMesh.geometry.dispose(); filletMesh = null; }
@@ -2951,6 +3085,32 @@ function undoRoadOrBuilding() {
 }
 window.__undo = undoRoadOrBuilding;
 
+if (new URLSearchParams(location.search).get('dragtest')) {
+  window.__noUnlock = true; money = 999999; setMoney(money);
+  ROADS.push({ x1: -40, z1: 20, x2: 40, z2: 20, cost: 0 });
+  rebuildRoads();
+  enterBuild('srv3');
+  const c = renderer.domElement, r = c.getBoundingClientRect();
+  const scr = (x, y, z) => { const v = new THREE.Vector3(x, y, z).project(camera); return [r.left + r.width * (v.x + 1) / 2, r.top + r.height * (-v.y + 1) / 2]; };
+  const ev = (t, x, y, z) => { const s = scr(x, y, z); return new PointerEvent(t, { clientX: s[0], clientY: s[1], pointerId: 1, bubbles: true, cancelable: true, pointerType: 'touch', isPrimary: true, button: 0, buttons: t === 'pointerup' ? 0 : 1 }); };
+  const n0 = placedItems.length;
+  const probe = scr(-40, 0, 8);
+  const gp = new THREE.Vector3();
+  const hitOk = groundAt(probe[0], probe[1], gp);
+  const pr = new THREE.Vector3();
+  const g1 = groundAt(r.left + r.width * 0.45, r.top + r.height * 0.62, pr);
+  const g2 = groundAt(r.left + r.width * 0.62, r.top + r.height * 0.80, pr);
+  window.__probe2 = 'g1=' + !!g1 + ' g2=' + !!g2 + ' rect=' + Math.round(r.width) + 'x' + Math.round(r.height);
+  const ev2 = (t, fx, fy) => new PointerEvent(t, { clientX: r.left + r.width * fx, clientY: r.top + r.height * fy, pointerId: 1, bubbles: true, cancelable: true, pointerType: 'touch', isPrimary: true, button: 0, buttons: t === 'pointerup' ? 0 : 1 });
+  c.dispatchEvent(ev2('pointerdown', 0.45, 0.62));
+  c.dispatchEvent(ev2('pointermove', 0.62, 0.80));
+  const w1 = Math.round(drawState.w), d1 = Math.round(drawState.d), hud = sizeHud.textContent;
+  c.dispatchEvent(ev2('pointerup', 0.62, 0.80));
+  const placed = placedItems.length - n0;
+  const sc = placed ? placedItems[placedItems.length - 1].scale : null;
+  document.title = (window.__probe2 || '') + ' | PROBE ' + JSON.stringify({ s: [Math.round(probe[0]), Math.round(probe[1])], ok: !!hitOk, hit: [Math.round(gp.x), Math.round(gp.z)], cam: [Math.round(camera.position.x), Math.round(camera.position.y), Math.round(camera.position.z)] }) + ' | DRAGTEST pd=' + (window.__pd || 0) + ' why=' + (window.__pdWhy || '-') + ' w=' + w1 + ' d=' + d1 + ' hud="' + hud + '" placed=' + placed + ' modeAfter=' + tool + ' sx=' + (sc ? sc.x.toFixed(2) : '-') + ' sz=' + (sc ? sc.z.toFixed(2) : '-');
+}
+
 if (new URLSearchParams(location.search).get('parktest')) {
   money = 999999; setMoney(money);
   ROADS.push({ x1: -40, z1: 20, x2: 40, z2: 20, cost: 0 });
@@ -3030,7 +3190,7 @@ function updateHud(now) {
   hudState.tris = info.triangles;
   hudState.calls = info.calls;
   hudEl.textContent = 'FPS ' + String(hudState.fps).padStart(3, ' ') + '  ·  ' + hudState.ms.toFixed(1) + ' ms\n'
-    + (hudState.tris / 1000).toFixed(0) + 'k tris  ·  ' + hudState.calls + ' calls  ·  ' + quality + '  ·  v20' + (placedItems.length ? '·' + placedItems.length : '');
+    + (hudState.tris / 1000).toFixed(0) + 'k tris  ·  ' + hudState.calls + ' calls  ·  ' + quality + '  ·  v21' + (placedItems.length ? '·' + placedItems.length : '');
   hudEl.className = hudState.fps < 30 ? 'warn' : '';
 }
 function adaptQuality() {
