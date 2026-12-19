@@ -49,7 +49,17 @@
     direction:rtl; text-align:center; padding:24px; }
   #rotate svg { width:74px; height:74px; animation:rot 2.2s ease-in-out infinite; }
   @keyframes rot { 0%,35% { transform:rotate(0deg); } 60%,100% { transform:rotate(-90deg); } }
-  @media (orientation: portrait) { #rotate { display:flex; } }
+  /* portrait is playable: the rotate hint is a small dismissible chip, never a blocking screen */
+  #rotate { inset:auto auto calc(96px + env(safe-area-inset-bottom)) 50% !important; transform:translateX(-50%);
+    z-index:9; background:rgba(12,20,28,.92); border:1px solid rgba(120,190,255,.35); border-radius:14px;
+    padding:10px 14px; gap:6px; font-size:12px; flex-direction:row; width:auto; max-width:92vw; }
+  #rotate svg { width:26px; height:26px; }
+  #rotate div:last-child { display:none; }
+  @media (orientation: portrait) {
+    #catbar { left:0; right:0; top:auto; bottom:0; width:auto; flex-direction:row; align-items:stretch;
+      justify-content:space-between; gap:3px; padding:4px 4px calc(4px + env(safe-area-inset-bottom)); }
+    #catbar button { width:auto; flex:1 1 0; min-height:56px; font-size:10.5px; padding:5px 2px; gap:2px; }
+  }
   @media (orientation: landscape) {
     #catbar { left:0; right:0; top:auto; bottom:0; width:auto; flex-direction:row; align-items:stretch; justify-content:center; gap:8px; }
     #catbar button { width:auto; min-height:64px; font-size:12.5px; padding:6px 12px; }
@@ -71,7 +81,7 @@
 <div id="app"></div>
 <div id="hud">starting…</div>
 <div id="loading"><div id="loadstate"></div><div>building city block…</div><div class="bar"><i></i></div></div>
-<div id="ver">v56</div>
+<div id="ver">v57</div>
 <div id="err"></div>
 <script type="importmap">
 { "imports": {
@@ -217,9 +227,16 @@ scene.background = new THREE.Color(0xdcc8a4); // never show a black canvas edge
     if (fs) { try { const pr = fs.call(el, { navigationUI: 'hide' }); if (pr && pr.catch) pr.catch(() => {}); } catch (e) {} }
     if (screen.orientation && screen.orientation.lock) { try { const pr = screen.orientation.lock('landscape'); if (pr && pr.catch) pr.catch(() => {}); } catch (e) {} }
     const r = document.getElementById('rotate');
-    if (r && window.matchMedia('(orientation: portrait)').matches) {
-      r.style.display = 'flex';
-      r.addEventListener('click', () => { r.style.display = 'none'; }, { once: true });
+    if (r) {
+      const sync = () => {
+        const portrait = window.matchMedia('(orientation: portrait)').matches;
+        r.style.display = portrait ? 'flex' : 'none';
+      };
+      sync();
+      window.addEventListener('resize', sync);
+      window.addEventListener('orientationchange', () => setTimeout(sync, 120));
+      r.addEventListener('click', () => { r.style.display = 'none'; });
+      setTimeout(sync, 1500);
     }
   }
   window.addEventListener('pointerdown', go, { once: true, capture: true });
@@ -5234,7 +5251,7 @@ function updateHud(now) {
   hudState.tris = info.triangles;
   hudState.calls = info.calls;
   hudEl.textContent = 'FPS ' + String(hudState.fps).padStart(3, ' ') + '  ·  ' + hudState.ms.toFixed(1) + ' ms\n'
-    + (hudState.tris / 1000).toFixed(0) + 'k tris  ·  ' + hudState.calls + ' calls  ·  ' + quality + '  ·  v56' + (placedItems.length ? '·' + placedItems.length : '');
+    + (hudState.tris / 1000).toFixed(0) + 'k tris  ·  ' + hudState.calls + ' calls  ·  ' + quality + '  ·  v57' + (placedItems.length ? '·' + placedItems.length : '');
   hudEl.className = hudState.fps < 30 ? 'warn' : '';
 }
 function adaptQuality() {
