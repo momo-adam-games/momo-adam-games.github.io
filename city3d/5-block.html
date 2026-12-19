@@ -71,7 +71,7 @@
 <div id="app"></div>
 <div id="hud">starting…</div>
 <div id="loading"><div id="loadstate"></div><div>building city block…</div><div class="bar"><i></i></div></div>
-<div id="ver">v42</div>
+<div id="ver">v45</div>
 <div id="err"></div>
 <script type="importmap">
 { "imports": {
@@ -2833,11 +2833,37 @@ const ICON = {
 };
 const BAR = [
   { k: 'build', label: 'بناء', icon: ICON.build, on: () => togglePanel() },
-  { k: 'road', label: 'طريق', icon: ICON.road, on: () => { closePanel(); if (typeof enterBuild === 'function') enterBuild('road'); else tool = 'road'; setBarActive('road'); } },
-  { k: 'demolish', label: 'هدم', icon: ICON.demolish, on: () => { closePanel(); if (window.__bulldoze) window.__bulldoze(); setBarActive('demolish'); } },
+  { k: 'road', label: 'طريق', icon: ICON.road, on: () => {
+      if (curTool === 'road') { if (window.__exitBuild) window.__exitBuild(); else tool = null; setBarActive(null); if (window.__roadCancel) window.__roadCancel(); return; }
+      closePanel(); if (typeof enterBuild === 'function') enterBuild('road'); else tool = 'road'; setBarActive('road');
+    } },
+  { k: 'demolish', label: 'هدم', icon: ICON.demolish, on: () => {
+      if (curTool === 'demolish') { if (window.__exitBuild) window.__exitBuild(); setBarActive(null); return; }
+      closePanel(); if (window.__bulldoze) window.__bulldoze(); setBarActive('demolish');
+    } },
   { k: 'zones', label: 'مناطق', icon: ICON.zones, on: () => { if (typeof toast === 'function') toast('المناطق لسه مش جاهزة'); } },
   { k: 'menu', label: 'قائمة', icon: ICON.menu, on: () => { if (typeof toast === 'function') toast('القائمة لسه مش جاهزة'); } },
 ];
+// always-visible cancel while any tool is open
+const toolCancel = document.createElement('button');
+toolCancel.id = 'toolCancel';
+toolCancel.innerHTML = '✕ إلغاء';
+toolCancel.style.cssText = 'position:fixed;z-index:11;right:calc(12px + env(safe-area-inset-right));'
+  + 'bottom:calc(96px + env(safe-area-inset-bottom));display:none;padding:14px 20px;border-radius:16px;border:0;'
+  + 'background:linear-gradient(180deg,#e8503d,#b93225);color:#fff;font:800 15px/1 system-ui;'
+  + 'box-shadow:0 6px 20px rgba(180,40,25,.45);';
+toolCancel.addEventListener('click', (ev) => {
+  ev.stopPropagation(); ev.preventDefault();
+  if (window.__roadCancel) window.__roadCancel();
+  if (window.__exitBuild) window.__exitBuild();
+  closePanel(); setBarActive(null);
+});
+document.body.appendChild(toolCancel);
+setInterval(() => {
+  const active = (typeof tool !== 'undefined' && tool) || panelOpen;
+  toolCancel.style.display = active ? 'block' : 'none';
+}, 350);
+
 BAR.forEach((b) => {
   const el = document.createElement('button');
   el.dataset.k = b.k;
@@ -3081,7 +3107,7 @@ function rebuildRoads() {
       const offs = ribbonNormals(r.pts);
       ribbonA.push(ribbonStrip(r.pts, offs, -HWc, HWc, 0.05, 0.12));
       ribbonW.push(ribbonStrip(r.pts, offs, HWc, HWc + 1.7, 0.11, 0.1));
-      ribbonW.push(ribbonStrip(r.pts, offs, -HWc, -HWc - 1.7, 0.11, 0.1));
+      ribbonW.push(ribbonStrip(r.pts, offs, -HWc - 1.7, -HWc, 0.11, 0.1));
       // centre dashes along arc length
       const total = polyLen(r.pts);
       const step = 6.5;
@@ -3574,6 +3600,16 @@ canvas2.addEventListener('pointerup', (e) => {
   e.stopPropagation();
   if (rdMoved > 14) return;                    // dragging only moves the preview
   if (!groundAt(e.clientX, e.clientY, hitPoint)) return;
+  // double tap on empty ground = leave the tool
+  const nowT = performance.now();
+  if (window.__lastEmptyTap && nowT - window.__lastEmptyTap.t < 420
+      && Math.hypot(e.clientX - window.__lastEmptyTap.x, e.clientY - window.__lastEmptyTap.y) < 26) {
+    window.__lastEmptyTap = null;
+    cancelRoad();
+    if (window.__exitBuild) window.__exitBuild();
+    return;
+  }
+  window.__lastEmptyTap = { t: nowT, x: e.clientX, y: e.clientY };
   if (rdStart && Math.hypot(hitPoint.x - rdStart.x, hitPoint.z - rdStart.z) < 3) { cancelRoad(); return; }
   const p = snapPoint(hitPoint.x, hitPoint.z, rdStart);
   if (!rdStart) {                              // first tap = anchor
@@ -4005,7 +4041,7 @@ function updateHud(now) {
   hudState.tris = info.triangles;
   hudState.calls = info.calls;
   hudEl.textContent = 'FPS ' + String(hudState.fps).padStart(3, ' ') + '  ·  ' + hudState.ms.toFixed(1) + ' ms\n'
-    + (hudState.tris / 1000).toFixed(0) + 'k tris  ·  ' + hudState.calls + ' calls  ·  ' + quality + '  ·  v42' + (placedItems.length ? '·' + placedItems.length : '');
+    + (hudState.tris / 1000).toFixed(0) + 'k tris  ·  ' + hudState.calls + ' calls  ·  ' + quality + '  ·  v45' + (placedItems.length ? '·' + placedItems.length : '');
   hudEl.className = hudState.fps < 30 ? 'warn' : '';
 }
 function adaptQuality() {
