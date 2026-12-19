@@ -99,7 +99,7 @@
 </script>
 <div id="hud">starting…</div>
 <div id="loading"><div id="loadstate"></div><div>building city block…</div><div class="bar"><i></i></div></div>
-<div id="ver">v77</div>
+<div id="ver">v78</div>
 <div id="err"></div>
 <script type="importmap">
 { "imports": {
@@ -5329,7 +5329,7 @@ window.__card = { at: buildingAt, show: showBuildingCard };
 
 // ---------------------------------------------------------------- construction sites: foundation, scaffold, crane, progress
 const SITES = [];
-const SITE_MAX = 5;
+const SITE_MAX = 8;   // more cranes so a painted zone fills visibly
 const matScaffold = new THREE.MeshStandardMaterial({ color: 0xb08a52, roughness: 0.9, metalness: 0.05 });
 const matSteel = new THREE.MeshStandardMaterial({ color: 0xd8d2c4, roughness: 0.55, metalness: 0.6 });
 const matBarrier = new THREE.MeshStandardMaterial({ color: 0xe2703a, roughness: 0.85 });
@@ -6188,6 +6188,50 @@ window.__dbg = function () {
   }, 3200);
 })();
 
+// ---------------------------------------------------------------- zoning growth test (?ztest=1)
+// paints a residential area and a commercial area beside a real road, lets the city grow by itself,
+// then places one administrative and one service template to show they arrive as single ready-made buildings
+(function () {
+  const q = new URLSearchParams(location.search);
+  if (!q.get('ztest')) return;
+  setTimeout(() => {
+    try {
+      ROADS.push({ x1: -60, z1: 0, x2: 60, z2: 0, cost: 0 });
+      if (typeof rebuildRoads === 'function') rebuildRoads();
+      setZoneMode(true);
+      zoneType = 'R';
+      let paintedR = 0, paintedC = 0;
+      for (let n = 0; n < 1400; n++) {
+        if (paintZone((Math.random() * 2 - 1) * 46, 7 + Math.random() * 28)) paintedR++;
+      }
+      zoneType = 'C';
+      for (let n = 0; n < 1400; n++) {
+        if (paintZone((Math.random() * 2 - 1) * 46, -33 + Math.random() * 28)) paintedC++;
+      }
+      zoneDemand.R = 1; zoneDemand.C = 1;
+      for (let n = 0; n < 60; n++) attemptGrowth();
+      const byType = {};
+      for (const b of ZBUILT) byType[b.type] = (byType[b.type] || 0) + 1;
+      window.__noUnlock = true;
+      setMoney(999999);
+      const n0 = placedItems.length;
+      const adm = window.__catalog.placeAny('adm1', -34, 44);
+      const admCount = placedItems.length - n0;
+      const srv = window.__catalog.placeAny('heal2', 34, 44);
+      const srvCount = placedItems.length - n0 - admCount;
+      if (typeof camera !== 'undefined' && typeof controls !== 'undefined') {
+        camera.position.set(0, 54, 78); controls.target.set(0, 0, 0); controls.update();
+      }
+      if (q.get('zpanel') === '0') setZoneMode(false);
+      document.title = 'ZTEST paintedR=' + paintedR + ' paintedC=' + paintedC
+        + ' houses=' + (byType.R || 0) + ' shops=' + (byType.C || 0)
+        + ' sites=' + SITES.length + ' imported=' + ZSTATS.imported + ' built=' + ZSTATS.buildings
+        + ' admPlaced=' + (adm ? admCount : 'no') + ' srvPlaced=' + (srv ? srvCount : 'no')
+        + ' ver=' + document.querySelector('#ver').textContent.trim();
+    } catch (e) { document.title = 'ZTEST ERROR ' + e.message; }
+  }, 2800);
+})();
+
 // ---------------------------------------------------------------- controls
 const qLock = new URLSearchParams(location.search).get('q');
 const controls = new OrbitControls(camera, renderer.domElement);
@@ -6235,7 +6279,7 @@ function updateHud(now) {
   hudState.tris = info.triangles;
   hudState.calls = info.calls;
   hudEl.textContent = 'FPS ' + String(hudState.fps).padStart(3, ' ') + '  ·  ' + hudState.ms.toFixed(1) + ' ms\n'
-    + (hudState.tris / 1000).toFixed(0) + 'k tris  ·  ' + hudState.calls + ' calls  ·  ' + quality + '  ·  v77' + (placedItems.length ? '·' + placedItems.length : '');
+    + (hudState.tris / 1000).toFixed(0) + 'k tris  ·  ' + hudState.calls + ' calls  ·  ' + quality + '  ·  v78' + (placedItems.length ? '·' + placedItems.length : '');
   hudEl.className = hudState.fps < 30 ? 'warn' : '';
 }
 const STARTED_AT = performance.now();
