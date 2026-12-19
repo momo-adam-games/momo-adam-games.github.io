@@ -99,7 +99,7 @@
 </script>
 <div id="hud">starting…</div>
 <div id="loading"><div id="loadstate"></div><div>building city block…</div><div class="bar"><i></i></div></div>
-<div id="ver">v83</div>
+<div id="ver">v84</div>
 <div id="err"></div>
 <script type="importmap">
 { "imports": {
@@ -158,7 +158,7 @@ renderer.setSize(vpSize().w, vpSize().h, false);
 renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, isMobile ? 1.15 : 1.65));
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 1.06;
+renderer.toneMappingExposure = 1.32;
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = isMobile ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap;
 renderer.shadowMap.autoUpdate = false;   // static scene: bake once
@@ -174,16 +174,16 @@ if (window.innerWidth / window.innerHeight < 0.85 && camParam !== 'street') came
 
 // ---------------------------------------------------------------- sky + sun
 const sunVec = new THREE.Vector3();
-const sunElevation = 26, sunAzimuth = 38;
+const sunElevation = 21, sunAzimuth = 38;   // low warm sun: long shadows
 {
   const phi = THREE.MathUtils.degToRad(90 - sunElevation);
   const theta = THREE.MathUtils.degToRad(sunAzimuth);
   sunVec.setFromSphericalCoords(1, phi, theta);
 }
 const skyUniforms = {
-  topColor: { value: new THREE.Color(0x0b2f60) },
-  midColor: { value: new THREE.Color(0x5f95c6) },
-  bottomColor: { value: new THREE.Color(0xe6ecf0) },
+  topColor: { value: new THREE.Color(0x24507f) },
+  midColor: { value: new THREE.Color(0x86a9c4) },
+  bottomColor: { value: new THREE.Color(0xf0d9b8) },
   sunDir: { value: sunVec.clone() },
   sunColor: { value: new THREE.Color(0xfff2d6) },
 };
@@ -218,7 +218,7 @@ const envRT = pmrem.fromScene(envScene, 0, 1, 9000);
 scene.environment = envRT.texture;
 scene.environmentIntensity = 1.0;
 
-const sun = new THREE.DirectionalLight(0xfff1d6, 4.0);
+const sun = new THREE.DirectionalLight(0xffd2a0, 4.1);
 sun.position.copy(sunVec).multiplyScalar(160);
 sun.castShadow = true;
 sun.shadow.mapSize.set(isMobile ? 1024 : 2048, isMobile ? 1024 : 2048);
@@ -229,11 +229,11 @@ sun.shadow.bias = -0.0006;
 sun.shadow.normalBias = 0.035;
 sun.shadow.camera.updateProjectionMatrix();
 scene.add(sun);
-const hemi = new THREE.HemisphereLight(0xa8c4de, 0x4a463e, 0.45);
+const hemi = new THREE.HemisphereLight(0xa9c4dc, 0x554f42, 0.52);
 scene.add(hemi);
 
-scene.fog = new THREE.FogExp2(0xdcc8a4, 0.00052);
-scene.background = new THREE.Color(0xdcc8a4); // never show a black canvas edge
+scene.fog = new THREE.FogExp2(0xd8c9b0, 0.00075);
+scene.background = new THREE.Color(0xd8c9b0); // never show a black canvas edge
 
 // landscape: ask for fullscreen + lock the orientation on the first touch
 (function () {
@@ -311,6 +311,7 @@ const M = {
     roughness: 1.0, metalness: 0.0, color: 0xf3e6d4,
     normalScale: new THREE.Vector2(0.08, 0.08),
   }),
+
   ground: new THREE.MeshStandardMaterial({
     map: tex('asphalt_diff', { srgb: true, repeat: 1 }),
     normalMap: tex('asphalt_nor', { repeat: 1 }),
@@ -356,6 +357,37 @@ const M = {
   bark: new THREE.MeshStandardMaterial({ color: 0x54463a, roughness: 0.95 }),
   lamp: new THREE.MeshStandardMaterial({ color: 0xfff2d0, emissive: 0xffdca8, emissiveIntensity: 2.2, roughness: 0.4 }),
 };
+// muted natural ground: soft patches of dry earth, no repeating tracks
+(function () {
+  const c = document.createElement('canvas');
+  c.width = c.height = 256;
+  const g = c.getContext('2d');
+  g.fillStyle = '#cdb693';
+  g.fillRect(0, 0, 256, 256);
+  for (let i = 0; i < 240; i++) {
+    const r = 10 + Math.random() * 44;
+    const x = Math.random() * 256, y = Math.random() * 256;
+    const sh = 0.84 + Math.random() * 0.26;
+    g.fillStyle = 'rgba(' + Math.round(196 * sh) + ',' + Math.round(172 * sh) + ',' + Math.round(136 * sh) + ',0.12)';
+    g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2); g.fill();
+  }
+  for (let i = 0; i < 2600; i++) {
+    const v = (138 + Math.random() * 84) | 0;
+    g.fillStyle = 'rgba(' + v + ',' + (v - 16) + ',' + (v - 34) + ',0.05)';
+    g.fillRect(Math.random() * 256, Math.random() * 256, 1.5, 1.5);
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.repeat.set(16, 16);
+  t.anisotropy = 8;
+  M.sand.map = t;
+  M.sand.roughnessMap = null;
+  M.sand.normalMap = null;
+  M.sand.color.setHex(0xf2ead8);
+  M.sand.roughness = 0.96;
+  M.sand.needsUpdate = true;
+})();
 M.asphalt.envMapIntensity = 0.35;
 M.sand.envMapIntensity = 0.25;
 const macroSand = tex('sand_diff', { srgb: true, repeat: 1 });
@@ -6652,7 +6684,7 @@ function updateHud(now) {
   hudState.tris = info.triangles;
   hudState.calls = info.calls;
   hudEl.textContent = 'FPS ' + String(hudState.fps).padStart(3, ' ') + '  ·  ' + hudState.ms.toFixed(1) + ' ms\n'
-    + (hudState.tris / 1000).toFixed(0) + 'k tris  ·  ' + hudState.calls + ' calls  ·  ' + quality + '  ·  v83' + (placedItems.length ? '·' + placedItems.length : '');
+    + (hudState.tris / 1000).toFixed(0) + 'k tris  ·  ' + hudState.calls + ' calls  ·  ' + quality + '  ·  v84' + (placedItems.length ? '·' + placedItems.length : '');
   hudEl.className = hudState.fps < 30 ? 'warn' : '';
 }
 const STARTED_AT = performance.now();
