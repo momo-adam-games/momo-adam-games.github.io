@@ -264,8 +264,14 @@ scene.background = new THREE.Color(0xdcc8a4); // never show a black canvas edge
 // ---------------------------------------------------------------- textures
 const loader = new THREE.TextureLoader();
 loader.setCrossOrigin('anonymous');
+const _texCache = {};
 function tex(key, { srgb = false, repeat = 1, aniso = true } = {}) {
+  // the same map is asked for several times (diffuse + normal share repeat/aniso);
+  // one decoded texture per configuration instead of a second download
+  const ck = key + '|' + srgb + '|' + repeat + '|' + aniso;
+  if (_texCache[ck]) return _texCache[ck];
   const t = loader.load(TEX[key]);
+  _texCache[ck] = t;
   t.wrapS = t.wrapT = THREE.RepeatWrapping;
   t.repeat.set(repeat, repeat);
   if (srgb) t.colorSpace = THREE.SRGBColorSpace;
