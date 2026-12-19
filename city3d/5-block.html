@@ -99,7 +99,7 @@
 </script>
 <div id="hud">starting…</div>
 <div id="loading"><div id="loadstate"></div><div>building city block…</div><div class="bar"><i></i></div></div>
-<div id="ver">v64</div>
+<div id="ver">v65</div>
 <div id="err"></div>
 <script type="importmap">
 { "imports": {
@@ -5453,6 +5453,22 @@ window.__dbg = function () {
     + '<i style="display:block;height:100%;width:' + Math.round(v * 100) + '%;background:linear-gradient(90deg,#d29a46,#5ad09b)"></i></div>'
     + '<span style="width:34px;text-align:left;font-size:11px;color:#cfe2f5">' + Math.round(v * 100) + '%</span></div>';
 
+  const ECON = { res: 10, biz: 12 };   // percent, set by the sliders below
+  function econNumbers() {
+    const res = (typeof POP !== 'undefined' && POP.residents) || 0;
+    const jobs = (typeof POP !== 'undefined' && POP.jobs) || 0;
+    const income = Math.round(res * ECON.res * 0.6 + jobs * ECON.biz * 0.4);
+    const upkeep = Math.round((typeof catalogUpkeep === 'number' ? catalogUpkeep : 0)
+      + ZSTATS.buildings * 2 + SITES.length * 8 + ZONES.size * 0.2);
+    return { income, upkeep, net: income - upkeep };
+  }
+  setInterval(() => {
+    // the cycle only runs when the city actually exists
+    if (!ZSTATS.buildings && !ZONES.size) return;
+    const e = econNumbers();
+    if (e.net) setMoney(money + e.net);
+  }, 60000);
+
   function render() {
     const res = POP.residents, cap = POP.capacity || 0;
     const occPct = cap ? Math.round((res / cap) * 100) : 0;
@@ -5463,6 +5479,7 @@ window.__dbg = function () {
       if (st === 'road') roadCells++; else if (st === 'busy') busyCells++; else okCells++;
     }
     const cov = (typeof COVER !== 'undefined') ? COVER : {};
+    const e0 = econNumbers();
     panel.innerHTML = '<div style="display:flex;align-items:center;gap:8px">'
       + '<b style="flex:1;font:800 14px/1 system-ui">إدارة المدينة</b>'
       + '<button id="cityClose" style="padding:8px 12px;border-radius:10px;border:1px solid rgba(150,90,80,.8);'
@@ -5475,6 +5492,18 @@ window.__dbg = function () {
       + stat('عاطلين', (POP.unemployed || 0).toLocaleString('en-US'))
       + stat('الخزينة', '$' + Math.round(money).toLocaleString('en-US'))
       + '</div>'
+      + '<div style="color:#86c9ff;font-weight:800;margin-top:4px">الميزانية (دورة كل دقيقة)</div>'
+      + '<div style="display:flex;align-items:center;gap:8px;margin:3px 0">'
+      + '<span style="width:96px;color:#9fb6c9;font-size:11px">ضريبة السكان ' + ECON.res + '%</span>'
+      + '<input id="taxRes" type="range" min="0" max="25" value="' + ECON.res + '" style="flex:1;accent-color:#65b5ff">'
+      + '</div>'
+      + '<div style="display:flex;align-items:center;gap:8px;margin:3px 0">'
+      + '<span style="width:96px;color:#9fb6c9;font-size:11px">ضريبة التجارة ' + ECON.biz + '%</span>'
+      + '<input id="taxBiz" type="range" min="0" max="30" value="' + ECON.biz + '" style="flex:1;accent-color:#65b5ff">'
+      + '</div>'
+      + '<div style="color:#cfe2f5">دخل: +$' + e0.income.toLocaleString('en-US')
+      + ' · مصروف: -$' + e0.upkeep.toLocaleString('en-US')
+      + ' · الصافي: ' + (e0.net >= 0 ? '+' : '-') + '$' + Math.abs(e0.net).toLocaleString('en-US') + '</div>'
       + '<div style="color:#86c9ff;font-weight:800;margin-top:4px">الخدمات (تغطية فعلية)</div>'
       + bar('تعليم', cov.edu || 0) + bar('صحة', cov.health || 0) + bar('أمان', cov.safety || 0)
       + bar('كهرباء', cov.power || 0) + bar('مياه', cov.water || 0) + bar('حدائق', cov.park || 0)
@@ -5488,6 +5517,9 @@ window.__dbg = function () {
       + 'والتغطية من تغطية الخدمات الفعلية، والطلب من نسبة الإشغال والوظايف. مفيش ضرائب ولا ميزانية دورية في البناء ده، '
       + 'فمفيش مؤشرات ليها هنا بدل ما نعرض أرقام وهمية.</div>';
     panel.querySelector('#cityClose').addEventListener('click', (e) => { e.stopPropagation(); toggle(false); });
+    const tr = panel.querySelector('#taxRes'), tb = panel.querySelector('#taxBiz');
+    if (tr) tr.addEventListener('input', () => { ECON.res = +tr.value; render(); });
+    if (tb) tb.addEventListener('input', () => { ECON.biz = +tb.value; render(); });
   }
   function toggle(open) {
     panel.style.display = open ? 'flex' : 'none';
@@ -5546,7 +5578,7 @@ function updateHud(now) {
   hudState.tris = info.triangles;
   hudState.calls = info.calls;
   hudEl.textContent = 'FPS ' + String(hudState.fps).padStart(3, ' ') + '  ·  ' + hudState.ms.toFixed(1) + ' ms\n'
-    + (hudState.tris / 1000).toFixed(0) + 'k tris  ·  ' + hudState.calls + ' calls  ·  ' + quality + '  ·  v64' + (placedItems.length ? '·' + placedItems.length : '');
+    + (hudState.tris / 1000).toFixed(0) + 'k tris  ·  ' + hudState.calls + ' calls  ·  ' + quality + '  ·  v65' + (placedItems.length ? '·' + placedItems.length : '');
   hudEl.className = hudState.fps < 30 ? 'warn' : '';
 }
 const STARTED_AT = performance.now();
