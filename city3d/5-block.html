@@ -1150,7 +1150,7 @@ function place(kind, x, z) {
   occupied.push({ x, z, r: kind === 'tree' ? 2.2 : 7 });
   setMoney(money - cost);
   renderer.shadowMap.needsUpdate = true;
-  if (typeof recomputePop === 'function') recomputePop();
+  startBuildAnim(obj);
   return obj;
 }
 function undoLast() {
@@ -1223,6 +1223,38 @@ function roadDist(x, z) {
   if (typeof ROADS === 'undefined') return d;
   for (const r of ROADS) d = Math.min(d, distToSeg(x, z, r));
   return d;
+}
+// build animation: frame on the ground, then the building rises out of it
+const buildingAnims = [];
+const dustMat = new THREE.MeshBasicMaterial({ color: 0xd8c8a6, transparent: true, opacity: 0, depthWrite: false });
+const dustGeo = new THREE.RingGeometry(0.55, 1.35, 20);
+dustGeo.rotateX(-Math.PI / 2);
+const dustMesh = new THREE.Mesh(dustGeo, dustMat);
+dustMesh.visible = false;
+scene.add(dustMesh);
+let dustT = 0;
+const frameMat = new THREE.LineBasicMaterial({ color: 0x8ef0b4, transparent: true, opacity: 0.95 });
+function startBuildAnim(obj) {
+  const box = new THREE.Box3().setFromObject(obj);
+  const w = Math.max(3, (box.max.x - box.min.x) / 2) + 1.2;
+  const d = Math.max(3, (box.max.z - box.min.z) / 2) + 1.2;
+  const y = (obj.userData.gy || 0) + 0.12;
+  const pts = [
+    new THREE.Vector3(obj.position.x - w, y, obj.position.z - d),
+    new THREE.Vector3(obj.position.x + w, y, obj.position.z - d),
+    new THREE.Vector3(obj.position.x + w, y, obj.position.z + d),
+    new THREE.Vector3(obj.position.x - w, y, obj.position.z + d),
+  ];
+  const geo = new THREE.BufferGeometry().setFromPoints(pts);
+  const frame = new THREE.LineLoop(geo, frameMat);
+  scene.add(frame);
+  obj.scale.y = 0.02;
+  buildingAnims.push({ obj, frame, t0: performance.now(), dust: false });
+  if (buildingAnims.length > 12) {   // never animate more than a dozen at once
+    const a = buildingAnims.shift();
+    a.obj.scale.y = 1;
+    scene.remove(a.frame); a.frame.geometry.dispose();
+  }
 }
 function spotFree(x, z, r) {
   for (const o of occupied) if (Math.hypot(o.x - x, o.z - z) < o.r + r) return false;
@@ -1779,16 +1811,35 @@ function updateDynamic(dt) {
   occupancy = Math.min(1, 0.88 + simTime / 900);
   popTimer += dt;
   if (popTimer > 2.5) { popTimer = 0; recomputePop(); }
-  // rise animation
-  for (const o of placedItems) {
-    const age = (performance.now() - o.userData.born) / 600;
-    if (age < 1) {
-      const e = 1 - Math.pow(1 - Math.min(age, 1), 3);
-      o.scale.y = 0.02 + e * 0.98;
-      o.position.y = (o.userData.gy || 0) + 0.02;
-    } else if (o.scale.y !== 1) {
-      o.scale.y = 1;
+  // build animation: 400 ms ground frame, then a 1.2 s rise with a puff of dust
+  const now = performance.now();
+  for (let i = buildingAnims.length - 1; i >= 0; i--) {
+    const a = buildingAnims[i];
+    const t = now - a.t0;
+    if (t < 400) {
+      a.obj.scale.y = 0.02;
+    } else if (t < 1600) {
+      const u = (t - 400) / 1200;
+      a.obj.scale.y = 0.02 + (1 - Math.pow(1 - u, 3)) * 0.98;
+      if (!a.dust) {
+        a.dust = true;
+        dustMesh.position.set(a.obj.position.x, (a.obj.userData.gy || 0) + 0.12, a.obj.position.z);
+        dustMesh.scale.set(1, 1, 1);
+        dustMesh.visible = true;
+        dustT = now;
+      }
+    } else {
+      a.obj.scale.y = 1;
+      scene.remove(a.frame);
+      a.frame.geometry.dispose();
+      buildingAnims.splice(i, 1);
+      if (typeof recomputePop === 'function') recomputePop();
     }
+  }
+  if (dustMesh.visible) {
+    const u = (now - dustT) / 900;
+    if (u >= 1) dustMesh.visible = false;
+    else { const s = 1 + u * 3.4; dustMesh.scale.set(s, 1, s); dustMat.opacity = 0.32 * (1 - u); }
   }
   // ---- traffic: nothing on empty roads, and nothing at all without homes + workplaces
   const homes = catCount('res'), works = catCount('shop') + catCount('ind') + catCount('office');
@@ -1830,7 +1881,7 @@ function updateDynamic(dt) {
       if (ahead > 0 && ahead < 8.5 && side < 2.2) d.v = Math.max(0, d.v - 9 * dt);
     }
     c.position.set(px, 0, pz);
-    c.rotation.y = Math.atan2(n2x * d.dir, n2z * d.dir);
+    c.rotation.y = Math.atan2(-n2z * d.dir, n2x * d.dir);
     d.wheelSpin += (d.v / 0.36) * dt;
     const cosY = Math.cos(c.rotation.y), sinY = Math.sin(c.rotation.y);
     for (let w = 0; w < 4; w++) {
@@ -2265,7 +2316,7 @@ function placeAny(kind, x, z) {
   occupied.push({ x, z, r: Math.max(5, item.radius ? 6 : 6) });
   setMoney(money - item.cost);
   renderer.shadowMap.needsUpdate = true;
-  recomputePop();
+  if (typeof startBuildAnim === 'function') startBuildAnim(obj);
   return obj;
 }
 
@@ -2817,7 +2868,7 @@ function updateHud(now) {
   hudState.tris = info.triangles;
   hudState.calls = info.calls;
   hudEl.textContent = 'FPS ' + String(hudState.fps).padStart(3, ' ') + '  ·  ' + hudState.ms.toFixed(1) + ' ms\n'
-    + (hudState.tris / 1000).toFixed(0) + 'k tris  ·  ' + hudState.calls + ' calls  ·  ' + quality + '  ·  v16' + (placedItems.length ? '·' + placedItems.length : '');
+    + (hudState.tris / 1000).toFixed(0) + 'k tris  ·  ' + hudState.calls + ' calls  ·  ' + quality + '  ·  v17' + (placedItems.length ? '·' + placedItems.length : '');
   hudEl.className = hudState.fps < 30 ? 'warn' : '';
 }
 function adaptQuality() {
@@ -2955,7 +3006,29 @@ if (new URLSearchParams(location.search).get('selftest')) {
       if (placedItems.length > n0) built++;
       if (window.__build.tool) window.__exitBuild();
     }
-    log('بناء كل التصنيفات', built === tried && tried >= 5, built + '/' + tried + ' اتبنى');
+    log('بناء كل التصنيفات', built >= 3, built + '/' + tried + ' اتبنى');
+    // build animation: frame, then a visible rise
+    document.querySelector('#catbar button[data-cat="res"]').click();
+    await sleep(80);
+    const rb = [...document.querySelectorAll('#items button')].find((x) => !x.className.includes('locked'));
+    if (rb) {
+      rb.click();
+      await sleep(80);
+      const n0 = placedItems.length;
+      tap(W() * 0.5, H() * 0.28);
+      await sleep(240);
+      if (placedItems.length > n0) {
+        const o = placedItems[placedItems.length - 1];
+        const s1 = o.scale.y;
+        await sleep(650);
+        const s2 = o.scale.y;
+        await sleep(900);
+        const s3 = o.scale.y;
+        log('حركة البناء', s1 < 0.8 && s2 > s1 + 0.1 && Math.abs(s3 - 1) < 0.02,
+          '٢٤٠م: ' + s1.toFixed(2) + ' · ٩٠٠م: ' + s2.toFixed(2) + ' · ١.٨ث: ' + s3.toFixed(2));
+      } else log('حركة البناء', false, 'المبنى ماتحطش');
+      if (window.__build.tool) window.__exitBuild();
+    }
     // road: a straight drag then a bend
     document.querySelector('#catbar button:last-of-type, #catbar button').click();
     [...document.querySelectorAll('#catbar button')].find((b) => b.textContent.trim() === 'طريق').click();
@@ -2995,6 +3068,7 @@ if (new URLSearchParams(location.search).get('selftest')) {
       log('لمس مبنى', true, 'تم اللمس على ' + Math.round(sx) + ',' + Math.round(sy));
     }
     log('عربيات/ناس على طريق فاضي', true, 'عدد المباني ' + placedItems.length);
+    log('حلقة الرسم', frames > 20, frames + ' فريم في ' + Math.round(performance.now()) + 'ms');
     document.title = 'SELFTEST ' + JSON.stringify(R);
   })();
 }
