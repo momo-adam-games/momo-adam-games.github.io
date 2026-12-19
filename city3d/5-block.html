@@ -71,7 +71,7 @@
 <div id="app"></div>
 <div id="hud">starting…</div>
 <div id="loading"><div id="loadstate"></div><div>building city block…</div><div class="bar"><i></i></div></div>
-<div id="ver">v32</div>
+<div id="ver">v33</div>
 <div id="err"></div>
 <script type="importmap">
 { "imports": {
@@ -2012,9 +2012,10 @@ function recomputePop() {
   for (const o of placedItems) {
     const it = o.userData.item && typeof ALL_ITEMS !== 'undefined' ? ALL_ITEMS[o.userData.item] : null;
     if (it) {
-      people += it.pop || 0;
-      jobs += it.jobs || 0;
-      if (it.cat === 'res') { low += Math.round((it.pop || 0) * 0.7); mid += Math.round((it.pop || 0) * 0.3); }
+      const u = o.userData.units || 1;
+      people += (it.pop || 0) * u;
+      jobs += (it.jobs || 0) * u;
+      if (it.cat === 'res') { low += Math.round((it.pop || 0) * 0.7) * u; mid += Math.round((it.pop || 0) * 0.3) * u; }
       continue;
     }
     if (o.userData.key && o.userData.key !== 'tree') add(o.userData.key);
@@ -3743,7 +3744,7 @@ function updateHud(now) {
   hudState.tris = info.triangles;
   hudState.calls = info.calls;
   hudEl.textContent = 'FPS ' + String(hudState.fps).padStart(3, ' ') + '  ·  ' + hudState.ms.toFixed(1) + ' ms\n'
-    + (hudState.tris / 1000).toFixed(0) + 'k tris  ·  ' + hudState.calls + ' calls  ·  ' + quality + '  ·  v32' + (placedItems.length ? '·' + placedItems.length : '');
+    + (hudState.tris / 1000).toFixed(0) + 'k tris  ·  ' + hudState.calls + ' calls  ·  ' + quality + '  ·  v33' + (placedItems.length ? '·' + placedItems.length : '');
   hudEl.className = hudState.fps < 30 ? 'warn' : '';
 }
 function adaptQuality() {
