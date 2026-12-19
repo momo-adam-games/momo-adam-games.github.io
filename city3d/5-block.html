@@ -903,21 +903,23 @@ function treeGroup() {
   return g;
 }
 
+let placedKey = 'resA';
 function place(kind, x, z) {
   const cost = COST[kind];
   if (money < cost) { moneyCard.classList.add('low'); setTimeout(() => moneyCard.classList.toggle('low', money < 400), 450); return null; }
   let obj;
   if (kind === 'tree') { obj = treeGroup(); }
-  else { const pool = KEYS[kind]; obj = buildingGroup(pool[Math.floor(Math.random() * pool.length)]); }
+  else { const pool = KEYS[kind]; placedKey = pool[Math.floor(Math.random() * pool.length)]; obj = buildingGroup(placedKey); }
   obj.position.set(x, 0.02, z);
   obj.rotation.y = z > 0 ? Math.PI : 0;
   obj.scale.set(1, 0.02, 1);
-  obj.userData = { born: performance.now(), kind, cost, x, z };
+  obj.userData = { born: performance.now(), kind, cost, x, z, key: kind === 'tree' ? 'tree' : placedKey };
   scene.add(obj);
   placedItems.push(obj);
   occupied.push({ x, z, r: kind === 'tree' ? 2.2 : 7 });
   setMoney(money - cost);
   renderer.shadowMap.needsUpdate = true;
+  if (typeof recomputePop === 'function') recomputePop();
   return obj;
 }
 function undoLast() {
@@ -927,6 +929,7 @@ function undoLast() {
   occupied.pop();
   setMoney(money + o.userData.cost);
   renderer.shadowMap.needsUpdate = true;
+  if (typeof recomputePop === 'function') recomputePop();
 }
 
 // ---------------------------------------------------------------- tap to place
@@ -1240,10 +1243,123 @@ function updatePreview(x, z) {
   previewMesh.visible = true;
 }
 
+
+// ---------------------------------------------------------------- population model
+const POP = { residents: 0, children: 0, youth: 0, seniors: 0, male: 0, female: 0, jobs: 0, employed: 0, unemployed: 0, literate: 0, low: 0, mid: 0, high: 0, income: 0 };
+let occupancy = 0.88;
+const popCard = document.createElement('button');
+popCard.id = 'popcard';
+popCard.innerHTML = '<span class="pcl">السكان</span><span id="popnum">0</span>';
+document.body.appendChild(popCard);
+const popStyle = document.createElement('style');
+popStyle.textContent = `
+#popcard { position:fixed; z-index:7; left:50%; transform:translateX(-50%);
+  bottom:calc(96px + env(safe-area-inset-bottom)); display:flex; align-items:center; gap:8px;
+  font:inherit; font-size:13px; font-weight:600; color:#eaf6ff; padding:8px 15px; border-radius:13px;
+  background:linear-gradient(180deg, rgba(18,30,44,.94), rgba(10,18,28,.94));
+  border:1px solid rgba(120,190,255,.3); box-shadow:0 6px 20px rgba(0,0,0,.45); cursor:pointer; }
+#popcard .pcl { font-size:11px; color:#9fb6cc; font-weight:500; }
+#popnum { font-variant-numeric:tabular-nums; }
+#poppanel { position:fixed; z-index:8; left:50%; top:50%; transform:translate(-50%,-50%);
+  width:min(340px, 88vw); max-height:78vh; overflow:auto; padding:16px 16px 12px; border-radius:18px;
+  background:linear-gradient(180deg, rgba(16,26,38,.98), rgba(9,15,24,.98));
+  border:1px solid rgba(120,190,255,.3); box-shadow:0 18px 50px rgba(0,0,0,.6); color:#dce9f5;
+  font-size:12.5px; display:none; }
+#poppanel.open { display:block; }
+#poppanel h3 { margin:0 0 10px; font-size:14px; color:#eaf6ff; font-weight:700; display:flex; justify-content:space-between; align-items:center; }
+#poppanel h3 button { font:inherit; font-size:16px; line-height:1; background:none; border:0; color:#9fb6cc; padding:2px 6px; cursor:pointer; }
+#poppanel .big { font-size:26px; font-weight:700; color:#8fe3b0; margin:2px 0 10px; font-variant-numeric:tabular-nums; }
+#poppanel .row { display:flex; justify-content:space-between; gap:10px; padding:5px 0; border-top:1px solid rgba(120,170,220,.12); }
+#poppanel .row span:first-child { color:#9fb6cc; }
+#poppanel .row span:last-child { font-variant-numeric:tabular-nums; color:#eaf6ff; }
+#poppanel .bar { height:6px; border-radius:4px; background:rgba(120,170,220,.18); overflow:hidden; margin:4px 0 8px; display:flex; }
+#poppanel .bar i { display:block; height:100%; }
+#poppanel .lg { display:flex; gap:10px; font-size:10.5px; color:#9fb6cc; margin-bottom:6px; }
+#poppanel .lg b { font-weight:600; }
+`;
+document.head.appendChild(popStyle);
+const popPanel = document.createElement('div');
+popPanel.id = 'poppanel';
+popPanel.innerHTML = '<h3>بيانات السكان <button id="popclose">×</button></h3><div class="big" id="p-res">0</div><div id="p-rows"></div>';
+document.body.appendChild(popPanel);
+if (new URLSearchParams(location.search).get('pop')) popPanel.classList.add('open');
+popCard.addEventListener('click', () => popPanel.classList.toggle('open'));
+popPanel.querySelector('#popclose').addEventListener('click', () => popPanel.classList.remove('open'));
+
+function statsFor(key) {
+  if (!SPECS[key]) return { people: 0, jobs: 0, low: 0, mid: 0, high: 0 };
+  const s = SPECS[key];
+  const area = s.w * s.d;
+  if (s.cat === 'res') {
+    const people = Math.round(area * s.floors * 0.42);
+    return { people, jobs: Math.round(area * 0.5), low: Math.round(people * 0.7), mid: Math.round(people * 0.3), high: 0 };
+  }
+  if (s.cat === 'shop') return { people: 0, jobs: Math.round(area * s.floors * 0.55), low: 0, mid: 0, high: 0 };
+  const people = Math.round(area * s.floors * 0.14);
+  return { people, jobs: Math.round(area * s.floors * 0.5), low: 0, mid: Math.round(people * 0.35), high: Math.round(people * 0.65) };
+}
+
+function recomputePop() {
+  let people = 0, jobs = 0, low = 0, mid = 0, high = 0;
+  const add = (key) => {
+    const st = statsFor(key);
+    people += st.people; jobs += st.jobs; low += st.low; mid += st.mid; high += st.high;
+  };
+  for (const p of placements) add(p.key);
+  for (const o of placedItems) if (o.userData.key && o.userData.key !== 'tree') add(o.userData.key);
+  const residents = Math.round(people * occupancy);
+  const scale = people > 0 ? residents / people : 0;
+  POP.residents = residents;
+  POP.low = Math.round(low * scale);
+  POP.mid = Math.round(mid * scale);
+  POP.high = Math.max(0, residents - POP.low - POP.mid);
+  POP.children = Math.round(residents * 0.30);
+  POP.seniors = Math.round(residents * 0.22);
+  POP.youth = residents - POP.children - POP.seniors;
+  POP.male = Math.round(residents * 0.51);
+  POP.female = residents - POP.male;
+  POP.jobs = jobs;
+  const workingAge = POP.youth + Math.round(POP.seniors * 0.35);
+  POP.employed = Math.min(workingAge, jobs);
+  POP.unemployed = Math.max(0, workingAge - POP.employed);
+  POP.literate = Math.round(residents * Math.min(0.97, 0.80 + (simTime / 600) * 0.06));
+  const income = residents > 0 ? Math.round((POP.low * 420 + POP.mid * 980 + POP.high * 2400) / residents) : 0;
+  POP.income = income;
+  renderPop();
+}
+
+function renderPop() {
+  document.getElementById('popnum').textContent = POP.residents.toLocaleString('en-US');
+  document.getElementById('p-res').textContent = POP.residents.toLocaleString('en-US') + ' مواطن';
+  const pct = (v) => (POP.residents ? Math.round((v / POP.residents) * 100) : 0) + '%';
+  const rows = [
+    ['أطفال (0-14)', POP.children.toLocaleString('en-US') + '  ·  ' + pct(POP.children)],
+    ['شباب (15-40)', POP.youth.toLocaleString('en-US') + '  ·  ' + pct(POP.youth)],
+    ['كبار (41+)', POP.seniors.toLocaleString('en-US') + '  ·  ' + pct(POP.seniors)],
+    ['ذكور / إناث', POP.male.toLocaleString('en-US') + ' / ' + POP.female.toLocaleString('en-US')],
+    ['وظايف متاحة', POP.jobs.toLocaleString('en-US')],
+    ['عامل / عاطل', POP.employed.toLocaleString('en-US') + ' / ' + POP.unemployed.toLocaleString('en-US')],
+    ['متعلم', POP.literate.toLocaleString('en-US') + '  ·  ' + pct(POP.literate)],
+    ['منخفض / متوسط / عالي', pct(POP.low) + ' / ' + pct(POP.mid) + ' / ' + pct(POP.high)],
+    ['متوسط الدخل الشهري', '$' + POP.income.toLocaleString('en-US')],
+  ];
+  const w = (v) => (POP.residents ? (v / POP.residents) * 100 : 0);
+  document.getElementById('p-rows').innerHTML =
+    '<div class="bar"><i style="width:' + w(POP.low) + '%;background:#e0674f"></i>'
+    + '<i style="width:' + w(POP.mid) + '%;background:#e0b04f"></i>'
+    + '<i style="width:' + w(POP.high) + '%;background:#5fc48a"></i></div>'
+    + '<div class="lg"><span><b style="color:#e0674f">■</b> منخفض</span><span><b style="color:#e0b04f">■</b> متوسط</span><span><b style="color:#5fc48a">■</b> عالي</span></div>'
+    + rows.map((r) => '<div class="row"><span>' + r[0] + '</span><span>' + r[1] + '</span></div>').join('');
+}
+
 // ---------------------------------------------------------------- per-frame update
 let simTime = 0;
+let popTimer = 0;
 function updateDynamic(dt) {
   simTime += dt;
+  occupancy = Math.min(1, 0.88 + simTime / 900);
+  popTimer += dt;
+  if (popTimer > 2.5) { popTimer = 0; recomputePop(); }
   // rise animation
   for (const o of placedItems) {
     const age = (performance.now() - o.userData.born) / 600;
@@ -1354,9 +1470,14 @@ function updateDynamic(dt) {
   pedLegs.instanceMatrix.needsUpdate = true;
   // camera presets
   if (camGoal.pos) {
-    camera.position.lerp(camGoal.pos, Math.min(1, dt * 3.2));
-    controls.target.lerp(camGoal.look, Math.min(1, dt * 3.2));
-    if (camera.position.distanceTo(camGoal.pos) < 0.6) camGoal.pos = null;
+    const k = Math.min(1, dt * 2.4);
+    camera.position.lerp(camGoal.pos, k);
+    controls.target.lerp(camGoal.look, k);
+    if (camera.position.distanceTo(camGoal.pos) < 0.8) {
+      camera.position.copy(camGoal.pos);
+      controls.target.copy(camGoal.look);
+      camGoal.pos = null;
+    }
   }
 }
 window.__build = { place, undoLast, addRoadTile, roadTiles, camGoal, get money() { return money; }, get placed() { return placedItems.length; }, setTool: (k) => { tool = k; } };
@@ -1368,12 +1489,12 @@ controls.target.set(0, 16, 0);
 controls.enableDamping = true;
 controls.dampingFactor = 0.075;
 controls.enablePan = false;
-controls.minDistance = 14;
-controls.maxDistance = 420;
-controls.minPolarAngle = 0.22;
-controls.maxPolarAngle = Math.PI * 0.492;
+controls.minDistance = 4;
+controls.maxDistance = 600;
+controls.minPolarAngle = 0.06;
+controls.maxPolarAngle = Math.PI * 0.495;
 controls.rotateSpeed = 0.62;
-controls.zoomSpeed = 0.85;
+controls.zoomSpeed = 1.05;
 controls.touches = { ONE: THREE.TOUCH.ROTATE, TWO: THREE.TOUCH.DOLLY_ROTATE };
 controls.update();
 
