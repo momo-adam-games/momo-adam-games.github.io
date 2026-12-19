@@ -176,6 +176,9 @@ function tex(key, { srgb = false, repeat = 1, aniso = true } = {}) {
   t.repeat.set(repeat, repeat);
   if (srgb) t.colorSpace = THREE.SRGBColorSpace;
   t.anisotropy = aniso ? Math.min(8, MAXANISO) : 1;
+  t.generateMipmaps = true;
+  t.minFilter = THREE.LinearMipmapLinearFilter;
+  t.magFilter = THREE.LinearFilter;
   return t;
 }
 
@@ -799,7 +802,7 @@ scene.add(carBodies, carGlass, wheels);
   sky2.instanceMatrix.needsUpdate = true;
   sky2.castShadow = false;
   sky2.receiveShadow = false;
-  scene.add(sky2);
+  // distant slabs removed: they read as floating white boards on the horizon
   drawCalls++;
 }
 
@@ -853,9 +856,19 @@ const camStyle = document.createElement('style');
 camStyle.textContent = '#cam { position:fixed; top:calc(10px + env(safe-area-inset-top)); right:10px; z-index:6; display:flex; gap:6px; }';
 document.head.appendChild(camStyle);
 const camGoal = { pos: null, look: null };
+const camTween = { t: 0, dur: 0.9, p0: null, p1: null, t0: null, t1: null };
+function startCamTween(p1, t1) {
+  if (camTween.t > 0) return; // a press during a move is ignored, so one press = one move
+  camTween.p0 = camera.position.clone();
+  camTween.t0 = controls.target.clone();
+  camTween.p1 = p1;
+  camTween.t1 = t1;
+  camTween.dur = 0.9;
+  camTween.t = 0.9;
+  controls.enabled = false; // no orbit fighting the tween, no extra work per frame
+}
 document.getElementById('camtop').addEventListener('click', () => {
-  camGoal.pos = new THREE.Vector3(70, 175, 130);
-  camGoal.look = new THREE.Vector3(0, 0, 0);
+  startCamTween(new THREE.Vector3(70, 165, 120), new THREE.Vector3(0, 0, 0));
 });
 let night = 0, nightTarget = 0;
 if (new URLSearchParams(location.search).get('night')) { night = 1; nightTarget = 1; }
@@ -870,9 +883,9 @@ function applyTimeOfDay() {
   scene.fog.color.copy(SKY_DAY.fog).lerp(SKY_NIGHT.fog, n);
   sun.intensity = 4.0 * (1 - n) + 0.12 * n;
   sun.color.setHex(0xfff1d6).lerp(new THREE.Color(0x9fb6d8), n);
-  hemi.intensity = 0.45 * (1 - n) + 0.13 * n;
+  hemi.intensity = 0.45 * (1 - n) + 0.46 * n;
   scene.environmentIntensity = 1.0 * (1 - n) + 0.18 * n;
-  renderer.toneMappingExposure = 1.06 * (1 - n) + 1.32 * n;
+  renderer.toneMappingExposure = 1.06 * (1 - n) + 1.5 * n;
   M.lamp.emissiveIntensity = 2.2 + 2.6 * n;
   M.sign.emissiveIntensity = 1.5 + 1.6 * n;
   const sk = scene.getObjectByName('skyline');
@@ -892,21 +905,21 @@ document.getElementById('nightbtn').addEventListener('click', (e) => {
 // street camera: stand on the road centreline; if the line of sight is blocked,
 // lift the camera until it clears the buildings instead of ending up inside one
 function streetCam() {
-  const look = new THREE.Vector3(0, 11, 0);
+  const look = new THREE.Vector3(0, 10, 0);
   const pos = new THREE.Vector3(62, 9, 0);
-  const dir = new THREE.Vector3();
-  const rc = new THREE.Raycaster();
-  for (let i = 0; i < 8; i++) {
-    dir.copy(pos).sub(look).normalize();
-    rc.set(look, dir);
-    rc.far = look.distanceTo(pos) - 0.5;
-    const hit = rc.intersectObjects(scene.children, true).filter((h) => h.object.isMesh && h.object.visible && h.object.name !== 'skyline' && h.object.name !== 'ground' && h.object.name !== 'road');
-    if (!hit.length) break;
-    pos.y += 4.5;
-    pos.x += 3;
+  // step outward until the camera spot is clear of anything the player built
+  for (let i = 0; i < 10; i++) {
+    let blocked = false;
+    for (const o of placedItems) {
+      const b = o.userData && o.userData.bb;
+      if (!b) continue;
+      if (pos.x > b.x0 && pos.x < b.x1 && pos.z > b.z0 && pos.z < b.z1) { blocked = true; break; }
+    }
+    if (!blocked) break;
+    pos.x += 7;
+    pos.y += 2;
   }
-  camGoal.pos = pos;
-  camGoal.look = look;
+  startCamTween(pos, look);
 }
 document.getElementById('camstreet').addEventListener('click', streetCam);
 window.__streetCam = streetCam;
@@ -1210,7 +1223,7 @@ for (let i = 0; i < 7; i++) {
   const gx = -11 + i * 3;
   g.position.set(gx * TILE, 0, 0);
   g.rotation.y = i % 2 === 0 ? -Math.PI / 2 : Math.PI / 2;
-  g.userData = { gx, gz: 0, dx: i % 2 === 0 ? -1 : 1, dz: 0, speed: 6.5 + (i % 4) * 1.5, v: 0, wheelSpin: 0 };
+  g.userData = { gx, gz: 0, dx: i % 2 === 0 ? -1 : 1, dz: 0, speed: 6.5 + (i % 4) * 1.5, v: 0, wheelSpin: 0, slot: Math.floor(i / 2) % 4 };
   scene.add(g);
   laneCars.push(g);
 }
@@ -1418,13 +1431,17 @@ function renderPop() {
     ['أطفال (0-14)', POP.children.toLocaleString('en-US') + '  ·  ' + pct(POP.children)],
     ['شباب (15-40)', POP.youth.toLocaleString('en-US') + '  ·  ' + pct(POP.youth)],
     ['كبار (41+)', POP.seniors.toLocaleString('en-US') + '  ·  ' + pct(POP.seniors)],
-    ['ذكور / إناث', POP.male.toLocaleString('en-US') + ' / ' + POP.female.toLocaleString('en-US')],
+    ['ذكور', POP.male.toLocaleString('en-US')],
+    ['إناث', POP.female.toLocaleString('en-US')],
     ['في سن العمل (15+)', POP.workingAge.toLocaleString('en-US')],
     ['وظايف متاحة', POP.jobs.toLocaleString('en-US')],
-    ['عامل / عاطل', POP.employed.toLocaleString('en-US') + ' / ' + POP.unemployed.toLocaleString('en-US')],
+    ['عامل', POP.employed.toLocaleString('en-US')],
+    ['عاطل', POP.unemployed.toLocaleString('en-US')],
     ...(POP.shortage > 0 ? [['محتاجين عمالة', POP.shortage.toLocaleString('en-US')]] : []),
     ['متعلم', POP.literate.toLocaleString('en-US') + '  ·  ' + pct(POP.literate)],
-    ['منخفض / متوسط / عالي', pct(POP.low) + ' / ' + pct(POP.mid) + ' / ' + pct(POP.high)],
+    ['دخل منخفض', pct(POP.low)],
+    ['دخل متوسط', pct(POP.mid)],
+    ['دخل عالي', pct(POP.high)],
     ['متوسط الدخل الشهري', '$' + POP.income.toLocaleString('en-US')],
   ];
   const w = (v) => (POP.residents ? (v / POP.residents) * 100 : 0);
@@ -1461,8 +1478,10 @@ function updateDynamic(dt) {
     const d = c.userData;
     const nx = d.gx + d.dx, nz = d.gz + d.dz;
     const hasNext = onRoad(nx * TILE, nz * TILE);
-    const tx = (hasNext ? nx : d.gx) * TILE;
-    const tz = (hasNext ? nz : d.gz) * TILE;
+    // at the end of a road, park behind the tile centre instead of all piling on it
+    const back = hasNext ? 0 : 2.2 + d.slot * 5.4;
+    const tx = (hasNext ? nx : d.gx) * TILE - d.dx * back;
+    const tz = (hasNext ? nz : d.gz) * TILE - d.dz * back;
     const lat = d.dx !== 0 ? (d.dx > 0 ? 1.4 : -1.4) : (d.dz > 0 ? -1.4 : 1.4);
     const gx = d.dx !== 0 ? tx : tx + lat;
     const gz = d.dx !== 0 ? tz + lat : tz;
@@ -1476,7 +1495,7 @@ function updateDynamic(dt) {
       const oz = o.position.z - c.position.z;
       const ahead = ox * d.dx + oz * d.dz;
       const side = Math.abs(ox * d.dz - oz * d.dx);
-      if (ahead > 0 && ahead < 11 && side < 2.8) targetSpeed = 0;
+      if (ahead > 0 && ahead < 10.5 && side < 2.6) targetSpeed = 0;
     }
     d.v += (targetSpeed - d.v) * Math.min(1, dt * 2.2);
     if (dist > 0.001) {
@@ -1557,14 +1576,16 @@ function updateDynamic(dt) {
     applyTimeOfDay();
   }
   // camera presets
-  if (camGoal.pos) {
-    const k = Math.min(1, dt * 2.4);
-    camera.position.lerp(camGoal.pos, k);
-    controls.target.lerp(camGoal.look, k);
-    if (camera.position.distanceTo(camGoal.pos) < 0.8) {
-      camera.position.copy(camGoal.pos);
-      controls.target.copy(camGoal.look);
-      camGoal.pos = null;
+  if (camTween.t > 0) {
+    camTween.t = Math.max(0, camTween.t - dt);
+    const u = 1 - camTween.t / camTween.dur;
+    const e = u < 0.5 ? 4 * u * u * u : 1 - Math.pow(-2 * u + 2, 3) / 2;
+    camera.position.lerpVectors(camTween.p0, camTween.p1, e);
+    controls.target.lerpVectors(camTween.t0, camTween.t1, e);
+    if (camTween.t === 0) {
+      camera.position.copy(camTween.p1);
+      controls.target.copy(camTween.t1);
+      controls.enabled = true;
     }
   }
 }
