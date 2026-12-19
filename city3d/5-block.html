@@ -66,7 +66,7 @@
 <div id="hud">starting…</div>
 <div id="hint">drag to orbit · pinch to zoom</div>
 <div id="loading"><div id="loadstate"></div><div>building city block…</div><div class="bar"><i></i></div></div>
-<div id="ver">v28</div>
+<div id="ver">v29</div>
 <div id="err"></div>
 <script type="importmap">
 { "imports": {
@@ -2731,7 +2731,7 @@ document.body.appendChild(catBar);
 const catStyle = document.createElement('style');
 catStyle.textContent = `
 #catbar { position:fixed; z-index:9; left:0; right:0; bottom:0; display:flex; gap:8px; justify-content:center; align-items:stretch;
-  padding:6px 10px calc(8px + env(safe-area-inset-bottom)); overflow:visible;
+  padding:6px 10px calc(12px + env(safe-area-inset-bottom)); overflow:visible;
   background:linear-gradient(180deg, rgba(8,14,22,0), rgba(8,14,22,.88) 45%); }
 #catbar button { flex:0 0 auto; min-width:88px; min-height:64px; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:4px;
   font:inherit; font-size:12.5px; font-weight:600; color:#cfe0f0; background:linear-gradient(180deg, rgba(24,38,54,.96), rgba(12,20,30,.96));
@@ -3572,6 +3572,43 @@ setInterval(() => {
     if (typeof previewMesh !== 'undefined' && previewMesh) previewMesh.visible = false;
   } catch (e) {}
 }, 400);
+// ---- camera: pan is locked while a build/road tool is active, clamped to the map
+setInterval(() => {
+  try {
+    controls.enablePan = !tool;
+    const R = 150;
+    controls.target.x = Math.max(-R, Math.min(R, controls.target.x));
+    controls.target.z = Math.max(-R, Math.min(R, controls.target.z));
+  } catch (e) {}
+}, 250);
+// ---- fullscreen toggle
+(function () {
+  const b = document.createElement('button');
+  b.id = 'fsBtn';
+  b.textContent = 'كامل الشاشة';
+  b.style.cssText = 'position:fixed;z-index:9;left:calc(8px + env(safe-area-inset-left));bottom:calc(96px + env(safe-area-inset-bottom));'
+    + 'padding:9px 13px;border-radius:11px;border:1px solid rgba(120,190,255,.35);background:rgba(12,22,34,.9);'
+    + 'color:#dbeaf7;font:700 12px/1 system-ui;';
+  b.addEventListener('click', async () => {
+    try {
+      if (!document.fullscreenElement) await document.documentElement.requestFullscreen();
+      else await document.exitFullscreen();
+    } catch (e) {}
+  });
+  document.body.appendChild(b);
+})();
+if (_qp.get('rect')) setTimeout(() => {
+  enterBuild(_qp.get('rect') === '1' ? 'res2' : _qp.get('rect'));
+  const c = renderer.domElement, r = c.getBoundingClientRect();
+  const fire = (t, fx, fy) => c.dispatchEvent(new PointerEvent(t, {
+    clientX: r.left + r.width * fx, clientY: r.top + r.height * fy, pointerId: 1, bubbles: true,
+    cancelable: true, pointerType: 'touch', isPrimary: true, button: 0, buttons: t === 'pointerup' ? 0 : 1,
+  }));
+  fire('pointerdown', 0.30, 0.55);
+  fire('pointermove', 0.38, 0.60);
+  fire('pointermove', 0.46, 0.66);
+  document.title = 'RECT w=' + (typeof drawState !== 'undefined' ? Math.round(drawState.w) + ' d=' + Math.round(drawState.d) : 'n/a');
+}, 2600);
 
 // ---------------------------------------------------------------- controls
 const qLock = new URLSearchParams(location.search).get('q');
@@ -3579,14 +3616,16 @@ const controls = new OrbitControls(camera, renderer.domElement);
 controls.target.set(0, 16, 0);
 controls.enableDamping = true;
 controls.dampingFactor = 0.075;
-controls.enablePan = false;
+controls.enablePan = true;
+controls.screenSpacePanning = false;
+controls.panSpeed = 1.0;
 controls.minDistance = 4;
 controls.maxDistance = 600;
 controls.minPolarAngle = 0.06;
 controls.maxPolarAngle = Math.PI * 0.495;
 controls.rotateSpeed = 0.62;
 controls.zoomSpeed = 1.05;
-controls.touches = { ONE: THREE.TOUCH.ROTATE, TWO: THREE.TOUCH.DOLLY_ROTATE };
+controls.touches = { ONE: THREE.TOUCH.PAN, TWO: THREE.TOUCH.DOLLY_ROTATE };
 controls.update();
 if (new URLSearchParams(location.search).get('top')) {
   camera.position.set(0.5, 150, 0.6); controls.target.set(0, 0, 0); controls.update();
@@ -3618,7 +3657,7 @@ function updateHud(now) {
   hudState.tris = info.triangles;
   hudState.calls = info.calls;
   hudEl.textContent = 'FPS ' + String(hudState.fps).padStart(3, ' ') + '  ·  ' + hudState.ms.toFixed(1) + ' ms\n'
-    + (hudState.tris / 1000).toFixed(0) + 'k tris  ·  ' + hudState.calls + ' calls  ·  ' + quality + '  ·  v28' + (placedItems.length ? '·' + placedItems.length : '');
+    + (hudState.tris / 1000).toFixed(0) + 'k tris  ·  ' + hudState.calls + ' calls  ·  ' + quality + '  ·  v29' + (placedItems.length ? '·' + placedItems.length : '');
   hudEl.className = hudState.fps < 30 ? 'warn' : '';
 }
 function adaptQuality() {
