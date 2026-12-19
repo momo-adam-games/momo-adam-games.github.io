@@ -99,7 +99,7 @@
 </script>
 <div id="hud">starting…</div>
 <div id="loading"><div id="loadstate"></div><div>building city block…</div><div class="bar"><i></i></div></div>
-<div id="ver">v59</div>
+<div id="ver">v61</div>
 <div id="err"></div>
 <script type="importmap">
 { "imports": {
@@ -1378,10 +1378,15 @@ function roadClear(x, z, m) {
   return true;
 }
 // full-footprint test: every part of the building rectangle, not just its centre
-function footprintBlocked(x, z, w, d) {
+function footprintBlocked(x, z, w, d, rot) {
   const hw = Math.max(1, w / 2), hd = Math.max(1, d / 2);
+  const ca = rot ? Math.cos(rot) : 1, sa = rot ? Math.sin(rot) : 0;
   const pts = [[0, 0], [-hw, -hd], [hw, -hd], [-hw, hd], [hw, hd], [0, -hd], [0, hd], [-hw, 0], [hw, 0]];
-  for (const o of pts) if (!roadClear(x + o[0], z + o[1], -1.0)) return 'road';
+  for (const o of pts) {
+    const px = x + o[0] * ca - o[1] * sa;
+    const pz = z + o[0] * sa + o[1] * ca;
+    if (!roadClear(px, pz, -1.0)) return 'road';
+  }
   if (typeof occupied !== 'undefined') {
     for (const o of occupied) {
       const ow = o.halfW || o.r, od = o.halfD || o.r;
@@ -1584,13 +1589,16 @@ function clearRect() {
   sizeHud.style.display = 'none'; commitBar.style.display = 'none';
   pendingRect = null;
 }
-function drawRect(cx, cz, w, d, ok, yellow) {
+function drawRect(cx, cz, w, d, ok, yellow, rot) {
   rectMesh.visible = true; rectLine.visible = true;
+  const a = rot || 0, ca = Math.cos(a), sa = Math.sin(a);
   rectMesh.position.set(cx, 0, cz);
+  rectMesh.rotation.y = -a;
   rectMesh.scale.set(Math.max(0.6, w), 1, Math.max(0.6, d));
   const pos = rectGeo.attributes.position;
   for (let i = 0; i < pos.count; i++) {
-    const wx = pos.getX(i) * Math.max(0.6, w) + cx, wz = pos.getZ(i) * Math.max(0.6, d) + cz;
+    const lx = pos.getX(i) * Math.max(0.6, w), lz = pos.getZ(i) * Math.max(0.6, d);
+    const wx = lx * ca - lz * sa + cx, wz = lx * sa + lz * ca + cz;
     pos.setY(i, terrainHeight(wx, wz) + 0.16);
   }
   pos.needsUpdate = true;
@@ -1602,7 +1610,9 @@ function drawRect(cx, cz, w, d, ok, yellow) {
   const pts = rectLineGeo.attributes.position;
   const corners = [[-hw, -hd], [hw, -hd], [hw, hd], [-hw, hd]];
   for (let i = 0; i < 4; i++) {
-    pts.setXYZ(i, cx + corners[i][0], terrainHeight(cx + corners[i][0], cz + corners[i][1]) + 0.22, cz + corners[i][1]);
+    const lx = corners[i][0], lz = corners[i][1];
+    const wx = lx * ca - lz * sa + cx, wz = lx * sa + lz * ca + cz;
+    pts.setXYZ(i, wx, terrainHeight(wx, wz) + 0.22, wz);
   }
   pts.needsUpdate = true;
   rectLineGeo.computeBoundingSphere();
@@ -1620,8 +1630,8 @@ function showHud(cx, cz, w, d, ok, yellow, msg) {
 document.getElementById('rectOk').addEventListener('click', (ev) => {
   ev.stopPropagation();
   if (!pendingRect) return;
-  const { cx, cz, w, d } = pendingRect;
-  const made = placeAny(tool, cx, cz, { w, d });
+  const { cx, cz, w, d, rot } = pendingRect;
+  const made = placeAny(tool, cx, cz, { w, d, rot });
   clearRect();
   if (made) exitBuild(); else toast('مش عارف أحطه هنا');
 });
@@ -1657,7 +1667,8 @@ function dragPop(w, d) {
 // push a building footprint off the carriageway: the near edge lands on the kerb,
 // and the whole rectangle stays on one side of the road
 function pushOffRoads(cx, cz, w, d) {
-  if (typeof ROADS === 'undefined' || !ROADS.length) return { x: cx, z: cz };
+  if (typeof ROADS === 'undefined' || !ROADS.length) return { x: cx, z: cz, rot: null };
+  let bestRoad = null, bestDist = 1e9;
   let x = cx, z = cz;
   for (let iter = 0; iter < 18; iter++) {
     let moved = false;
@@ -1677,17 +1688,27 @@ function pushOffRoads(cx, cz, w, d) {
         z += nz * (need - dist);
         moved = true;
       }
+      if (dist < bestDist) { bestDist = dist; bestRoad = r; }
     }
     if (!moved) break;
+  }
+  let rot = null;
+  if (bestRoad) {
+    let ax = bestRoad.x1, az = bestRoad.z1, bx2 = bestRoad.x2, bz2 = bestRoad.z2;
+    if (bestRoad.pts && bestRoad.pts.length > 2) {
+      const p0 = bestRoad.pts[0], p1 = bestRoad.pts[bestRoad.pts.length - 1];
+      ax = p0.x; az = p0.z; bx2 = p1.x; bz2 = p1.z;
+    }
+    rot = Math.atan2(bz2 - az, bx2 - ax);       // the road's own heading
   }
   // slide back toward the finger until the footprint just touches the kerb
   let bx = x, bz = z;
   for (let i = 0; i < 40; i++) {
     const tx = bx + (cx - bx) * 0.06, tz = bz + (cz - bz) * 0.06;
-    if (footprintBlocked(tx, tz, w, d) === 'road') break;
+    if (footprintBlocked(tx, tz, w, d, rot) === 'road') break;
     bx = tx; bz = tz;
   }
-  return { x: bx, z: bz };
+  return { x: bx, z: bz, rot };
 }
 function clampSeg2(x, z, ax, az, bx, bz) {
   const vx = bx - ax, vz = bz - az;
@@ -1701,7 +1722,7 @@ function updateDragGhost() {
   ghost.visible = false;
   const tooSmall = w < MIN_SIDE || d < MIN_SIDE;
   // keep the whole footprint on the far side of the kerb
-  const pushed = tooSmall ? { x: cx, z: cz } : pushOffRoads(cx, cz, w, d);
+  const pushed = tooSmall ? { x: cx, z: cz, rot: null } : pushOffRoads(cx, cz, w, d);
   if (!pushed) {
     drawState.pushed = null;
     drawRect(cx, cz, w, d, false, false);
@@ -1709,11 +1730,12 @@ function updateDragGhost() {
     return;
   }
   cx = pushed.x; cz = pushed.z;
-  drawState.pushed = { x: cx, z: cz };
-  const why = tooSmall ? 'small' : footprintBlocked(cx, cz, w, d);
+  const rot = pushed.rot || 0;
+  drawState.pushed = { x: cx, z: cz, rot };
+  const why = tooSmall ? 'small' : footprintBlocked(cx, cz, w, d, rot);
   const near = roadDist(cx, cz) <= 10 + ROAD_W2 / 2;
   const yellow = !why && !near;
-  drawRect(cx, cz, w, d, !why && near, yellow);
+  drawRect(cx, cz, w, d, !why && near, yellow, rot);
   showHud(cx, cz, w, d, !why && near, yellow,
     tooSmall ? 'أصغر من ' + MIN_SIDE + 'م' : why === 'road' ? 'على الطريق' : why === 'occupied' ? 'مكان مشغول' : (!near ? 'بعيد عن الطريق' : ''));
 }
@@ -1751,10 +1773,11 @@ canvasEl.addEventListener('pointerup', (e) => {
   const pushed2 = pushOffRoads(cx, cz, w, d);
   if (!pushed2) { clearRect(); toast('مش هنا — هيعدي على الطريق'); return; }
   cx = pushed2.x; cz = pushed2.z;
-  const why = footprintBlocked(cx, cz, w, d);
+  const rot2 = pushed2.rot || 0;
+  const why = footprintBlocked(cx, cz, w, d, rot2);
   if (why === 'road') { clearRect(); toast('مش هنا — هيعدي على الطريق'); return; }
   if (why === 'occupied') { clearRect(); toast('المكان مشغول'); return; }
-  pendingRect = { cx, cz, w, d };
+  pendingRect = { cx, cz, w, d, rot: rot2 };
   updateDragGhost();
   commitBar.style.display = 'flex';
 }, true);
@@ -2877,7 +2900,7 @@ function placeAny(kind, x, z, dims) {
   }
   const gy = typeof terrainHeight === 'function' ? terrainHeight(x, z) : 0;
   obj.position.set(x, gy + 0.02, z);
-  obj.rotation.y = z > 0 ? Math.PI : 0;
+  obj.rotation.y = (dims && typeof dims.rot === 'number') ? dims.rot : (z > 0 ? Math.PI : 0);
   obj.scale.set(1, 0.02, 1);
   if (dims && !(mm && units > 1)) obj.scale.set(Math.max(0.35, dims.w / fw), 1, Math.max(0.35, dims.d / fd));
   obj.userData = { born: performance.now(), kind: 'cat', cat: item.cat, item: item.id, cost, units: (typeof units === 'number' ? units : 1), x, z, gy, key: 'tree' === item.id ? 'tree' : 'cat' };
@@ -4103,7 +4126,9 @@ setInterval(() => {
     controls.enablePan = true;
     controls.enableRotate = true;
     // one finger belongs to the tool while it is open; two fingers still zoom and pan
-    controls.touches.ONE = tool ? undefined : THREE.TOUCH.PAN;
+    // one finger pans the camera unless a drawing tool really needs the gesture
+    const drawing = (tool === 'road') || (typeof buildToolActive === 'function' && buildToolActive());
+    controls.touches.ONE = drawing ? undefined : THREE.TOUCH.PAN;
     const R = (typeof WORLD_R !== 'undefined' ? WORLD_R : 420);
     const soft = (v) => {
       if (v > R) return R + (v - R) * 0.15;     // ease into the edge instead of hitting a wall
@@ -4451,6 +4476,9 @@ function queueRebuild() {
 const ZTPL = { res: [], shop: [], office: [], industry: [] };
 const ZIMPORT = new Map();
 function tplPool(zoneType) {
+  // the Kenney kits are low-poly: they read as toys for housing, so homes use the PBR
+  // procedural generator and the imported kits carry the shops, offices and industry
+  if (zoneType === 'R') return [];
   const want = ZCAT[zoneType] || 'res';
   const out = [];
   const man = window.__manifest;
@@ -4728,41 +4756,36 @@ function updateZoneCursor() {
   zCursor.visible = true;
 }
 let zLastX = 0, zLastY = 0;
+let zDownX = 0, zDownY = 0, zDownT = 0, zMoved = false;
 window.addEventListener('pointerdown', (e) => {
   if (!zoneMode) return;
-  e.stopPropagation();
-  e.preventDefault();
-  zPainting = true;
+  zDownX = e.clientX; zDownY = e.clientY; zDownT = performance.now();
+  zMoved = false;
   zLastX = e.clientX; zLastY = e.clientY;
-  if (groundAt(e.clientX, e.clientY, zHit)) {
-    const before = ZONES.size;
-    paintZone(zHit.x, zHit.z);
-    if (ZONES.size === before) {
-      // already painted: explain what this cell is waiting for
-      const i = Math.round(zHit.x / ZCELL), k = Math.round(zHit.z / ZCELL);
-      const key = zoneKey(i, k);
-      if (ZONES.has(key)) {
-        const st = cellStatus(i, k);
-        toast(st === 'ok' ? 'الخلية جاهزة — مستنية دورها في النمو'
-          : st === 'road' ? 'الخلية بعيدة عن الطريق — مدّ طريق جنبها'
-            : 'فيها مبنى أو موقع بناء بالفعل');
-      }
-    }
-  }
-  if (typeof renderer !== 'undefined') renderer.shadowMap.needsUpdate = true;
 }, true);
 window.addEventListener('pointermove', (e) => {
   if (!zoneMode) return;
   zLastX = e.clientX; zLastY = e.clientY;
   zCursorOn = true;
-  if (!zPainting) return;
-  e.stopPropagation();
-  if (groundAt(e.clientX, e.clientY, zHit)) paintZone(zHit.x, zHit.z);
+  if (Math.hypot(e.clientX - zDownX, e.clientY - zDownY) > 10) zMoved = true;
 }, true);
 window.addEventListener('pointerup', (e) => {
   if (!zoneMode) return;
-  zPainting = false;
-  e.stopPropagation();
+  // a drag pans the camera; a tap paints the cell under the finger
+  if (zMoved || performance.now() - zDownT > 700) return;
+  if (!groundAt(e.clientX, e.clientY, zHit)) return;
+  const before = ZONES.size;
+  paintZone(zHit.x, zHit.z);
+  if (ZONES.size === before) {
+    const i = Math.round(zHit.x / ZCELL), k = Math.round(zHit.z / ZCELL);
+    if (ZONES.has(zoneKey(i, k))) {
+      const st = cellStatus(i, k);
+      toast(st === 'ok' ? 'الخلية جاهزة — مستنية دورها في النمو'
+        : st === 'road' ? 'الخلية بعيدة عن الطريق — مدّ طريق جنبها'
+          : 'فيها مبنى أو موقع بناء بالفعل');
+    }
+  }
+  if (typeof renderer !== 'undefined') renderer.shadowMap.needsUpdate = true;
 }, true);
 
 // ---- zones UI
@@ -5315,6 +5338,36 @@ function updateSites(now) {
   }, 2800);
 })();
 
+// ---------------------------------------------------------------- test harness (?rot=1): footprint follows a diagonal road
+(function () {
+  const q = new URLSearchParams(location.search);
+  if (!q.get('rot')) return;
+  setTimeout(() => {
+    try {
+      // lay a diagonal road and ask for a footprint right on it
+      if (typeof commitRoad === 'function') commitRoad({ x: -40, z: -30 }, { x: 40, z: 30 });
+      const mx = 0, mz = 0;
+      const p = pushOffRoads(mx, mz, 18, 12);
+      if (!p) { document.title = 'ROT rejected'; return; }
+      const roadAng = Math.atan2(30 - (-30), 40 - (-40)) * 180 / Math.PI;
+      const blocked = footprintBlocked(p.x, p.z, 18, 12, p.rot);
+      // distance from each rotated corner to the road centre line
+      const ca = Math.cos(p.rot), sa = Math.sin(p.rot);
+      let minClear = 1e9;
+      for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
+        const lx = sx * 9, lz = sz * 6;
+        const wx = p.x + lx * ca - lz * sa, wz = p.z + lx * sa + lz * ca;
+        let d = 1e9;
+        for (const rr of ROADS) d = Math.min(d, distToSeg(wx, wz, rr));
+        minClear = Math.min(minClear, d);
+      }
+      document.title = 'ROT roadAngle=' + roadAng.toFixed(1) + ' footprintAngle=' + (p.rot * 180 / Math.PI).toFixed(1)
+        + ' diff=' + Math.abs(roadAng - (p.rot * 180 / Math.PI)).toFixed(2)
+        + ' blocked=' + blocked + ' minClear=' + minClear.toFixed(2) + 'm';
+    } catch (e) { document.title = 'ROT ERROR ' + e.message; }
+  }, 2800);
+})();
+
 // ---------------------------------------------------------------- controls
 const qLock = new URLSearchParams(location.search).get('q');
 const controls = new OrbitControls(camera, renderer.domElement);
@@ -5362,7 +5415,7 @@ function updateHud(now) {
   hudState.tris = info.triangles;
   hudState.calls = info.calls;
   hudEl.textContent = 'FPS ' + String(hudState.fps).padStart(3, ' ') + '  ·  ' + hudState.ms.toFixed(1) + ' ms\n'
-    + (hudState.tris / 1000).toFixed(0) + 'k tris  ·  ' + hudState.calls + ' calls  ·  ' + quality + '  ·  v59' + (placedItems.length ? '·' + placedItems.length : '');
+    + (hudState.tris / 1000).toFixed(0) + 'k tris  ·  ' + hudState.calls + ' calls  ·  ' + quality + '  ·  v61' + (placedItems.length ? '·' + placedItems.length : '');
   hudEl.className = hudState.fps < 30 ? 'warn' : '';
 }
 const STARTED_AT = performance.now();
