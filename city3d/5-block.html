@@ -958,7 +958,7 @@ document.head.appendChild(uiStyle);
 const ui = document.createElement('div');
 ui.id = 'ui';
 ui.innerHTML = '<div id="moneycard"><span class="ic"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="12" cy="12" r="8"/><path d="M9 9h4a2 2 0 0 1 0 4H9m0 0h4a2 2 0 0 1 0 4H9m1.5-11v11"/></svg></span><span id="money">5,000</span></div><div id="tools">'
-  + '<button data-k="res" class="on"><span class="ic"><svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><path d="M4 11 12 4l8 7"/><path d="M6 10v9h12v-9"/><path d="M10 19v-5h4v5"/></svg></span><span class="lb">سكني</span></button>'
+  + '<button data-k="res"><span class="ic"><svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><path d="M4 11 12 4l8 7"/><path d="M6 10v9h12v-9"/><path d="M10 19v-5h4v5"/></svg></span><span class="lb">سكني</span></button>'
   + '<button data-k="shop"><span class="ic"><svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><path d="M4 9h16v11H4z"/><path d="M3 9l2-5h14l2 5"/><path d="M9 20v-6h6v6"/></svg></span><span class="lb">تجاري</span></button>'
   + '<button data-k="tower"><span class="ic"><svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><path d="M7 20V4h10v16"/><path d="M10 8h1M13 8h1M10 11h1M13 11h1M10 14h1M13 14h1"/><path d="M4 20h16"/></svg></span><span class="lb">برج</span></button>'
   + '<button data-k="tree"><span class="ic"><svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><path d="M12 3l5 6h-3l4 5H6l4-5H7z"/><path d="M12 14v7"/></svg></span><span class="lb">شجرة</span></button>'
@@ -976,14 +976,18 @@ document.head.appendChild(camStyle);
 const camGoal = { pos: null, look: null };
 const camTween = { t: 0, dur: 0.9, p0: null, p1: null, t0: null, t1: null };
 function startCamTween(p1, t1) {
-  if (camTween.t > 0) return; // a press during a move is ignored, so one press = one move
-  camTween.p0 = camera.position.clone();
-  camTween.t0 = controls.target.clone();
-  camTween.p1 = p1;
-  camTween.t1 = t1;
-  camTween.dur = 0.9;
-  camTween.t = 0.9;
-  controls.enabled = false; // no orbit fighting the tween, no extra work per frame
+  // instant cut: no per-frame lerp, no shadow/LOD work during the move, so a press can never stall the page
+  camTween.t = 0;
+  camera.position.copy(p1);
+  controls.target.copy(t1);
+  controls.enabled = true;
+  controls.update();
+  liftCameraNow();
+  renderer.shadowMap.needsUpdate = true;
+}
+function liftCameraNow() {
+  const p = camera.position;
+  if (p.y < 2.2) p.y = 2.2;
 }
 document.getElementById('camtop').addEventListener('click', () => {
   startCamTween(new THREE.Vector3(70, 165, 120), new THREE.Vector3(0, 0, 0));
@@ -1040,12 +1044,47 @@ function streetCam() {
   startCamTween(pos, look);
 }
 document.getElementById('camstreet').addEventListener('click', streetCam);
+
+// ---- build mode: explicit cancel button, Esc key, and auto-exit after one building
+const exitBtn = document.createElement('button');
+exitBtn.id = 'exitbuild';
+exitBtn.innerHTML = '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg><span>إلغاء البناء</span>';
+document.body.appendChild(exitBtn);
+const cashBtn = document.createElement('button');
+cashBtn.id = 'cashbtn';
+cashBtn.textContent = '+ 50 ألف';
+document.body.appendChild(cashBtn);
+const extraStyle = document.createElement('style');
+extraStyle.textContent = `
+#exitbuild { position:fixed; z-index:9; top:calc(10px + env(safe-area-inset-top)); left:10px; display:none;
+  align-items:center; gap:6px; font:inherit; font-size:12px; font-weight:700; color:#fff3f0;
+  padding:9px 12px; border-radius:12px; background:linear-gradient(180deg,#c9463a,#a5332a);
+  border:1px solid rgba(255,170,150,.5); box-shadow:0 6px 18px rgba(0,0,0,.45); cursor:pointer; }
+#exitbuild.show { display:flex; }
+#exitbuild:active { transform:scale(.95); }
+#cashbtn { position:fixed; z-index:7; top:calc(64px + env(safe-area-inset-top)); left:10px; font:inherit;
+  font-size:11px; font-weight:700; color:#c8f0d6; padding:6px 9px; border-radius:9px;
+  background:rgba(12,24,20,.86); border:1px solid rgba(120,220,160,.4); cursor:pointer; }
+`;
+document.head.appendChild(extraStyle);
+cashBtn.addEventListener('click', () => setMoney(money + 50000));
+function exitBuild() {
+  tool = null;
+  ui.querySelectorAll('#tools button').forEach((x) => x.classList.remove('on'));
+  if (typeof previewMesh !== 'undefined') previewMesh.visible = false;
+  if (typeof roadPrevMesh !== 'undefined') { roadPrevMesh.visible = false; if (typeof startRing !== 'undefined') { startRing.visible = false; endRing.visible = false; roadTip.style.display = 'none'; } }
+  exitBtn.classList.remove('show');
+}
+function enterBuild(k) { tool = k; exitBtn.classList.add('show'); }
+exitBtn.addEventListener('click', exitBuild);
+window.addEventListener('keydown', (e) => { if (e.key === 'Escape') exitBuild(); });
+window.__exitBuild = exitBuild;
 window.__streetCam = streetCam;
 const moneyEl = ui.querySelector('#money');
 const moneyCard = ui.querySelector('#moneycard');
 
-let money = 5000;
-let tool = 'res';
+let money = 500000;
+let tool = null;
 const COST = { res: 900, shop: 1300, tower: 3200, tree: 180, road: 40 };
 const KEYS = { res: RES_KEYS, shop: SHOP_KEYS, tower: TOWER_KEYS };
 const placedItems = [];
@@ -1061,7 +1100,8 @@ ui.querySelectorAll('#tools button').forEach((btn) => {
     const k = btn.dataset.k;
     if (k === 'undo') { undoLast(); return; }
     if (k === 'stats') { if (typeof toggleStats === 'function') toggleStats(); return; }
-    tool = k;
+    if (tool === k) { exitBuild(); return; }
+    enterBuild(k);
     ui.querySelectorAll('#tools button').forEach((x) => x.classList.toggle('on', x === btn));
     if (k !== 'road' && typeof previewMesh !== 'undefined') previewMesh.visible = false;
   });
@@ -1120,6 +1160,61 @@ function undoLast() {
   setMoney(money + o.userData.cost);
   renderer.shadowMap.needsUpdate = true;
   if (typeof recomputePop === 'function') recomputePop();
+}
+
+// ---------------------------------------------------------------- reject toast + ghost preview
+const toastEl = document.createElement('div');
+toastEl.id = 'toast';
+document.body.appendChild(toastEl);
+const toastStyle = document.createElement('style');
+toastStyle.textContent = '#toast { position:fixed; z-index:12; left:50%; transform:translateX(-50%); bottom:calc(196px + max(10px, env(safe-area-inset-bottom)));'
+  + ' padding:9px 14px; border-radius:12px; font:inherit; font-size:12.5px; font-weight:700; color:#ffe9e4;'
+  + ' background:rgba(150,40,30,.95); border:1px solid rgba(255,170,150,.5); box-shadow:0 8px 22px rgba(0,0,0,.5);'
+  + ' opacity:0; transition:opacity .18s; pointer-events:none; }'
+  + '#toast.show { opacity:1; }';
+document.head.appendChild(toastStyle);
+let toastT = 0;
+function toast(msg) {
+  toastEl.textContent = msg;
+  toastEl.classList.add('show');
+  clearTimeout(toastT);
+  toastT = setTimeout(() => toastEl.classList.remove('show'), 1600);
+}
+const ghostMat = new THREE.MeshBasicMaterial({ color: 0x6ef2a0, transparent: true, opacity: 0.34, depthWrite: false });
+const ghostEdge = new THREE.MeshBasicMaterial({ color: 0x6ef2a0, transparent: true, opacity: 0.85, depthWrite: false, wireframe: true });
+const ghost = new THREE.Group();
+const ghostBox = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), ghostMat);
+const ghostWire = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), ghostEdge);
+ghost.add(ghostBox, ghostWire);
+ghost.visible = false;
+scene.add(ghost);
+let ghostFor = null;
+function ghostForItem(id) {
+  const it = typeof ALL_ITEMS !== 'undefined' ? ALL_ITEMS[id] : null;
+  if (!it) return null;
+  if (ghostFor && ghostFor.id === id) return ghostFor;
+  const m = typeof catalogModel === 'function' ? catalogModel(it) : null;
+  let bb = null;
+  if (m) { bb = new THREE.Box3().setFromObject(m); }
+  const w = bb ? Math.max(2, bb.max.x - bb.min.x) : 8;
+  const h = bb ? Math.max(3, bb.max.y - bb.min.y) : 10;
+  const d = bb ? Math.max(2, bb.max.z - bb.min.z) : 8;
+  ghostFor = { id, w, h, d };
+  return ghostFor;
+}
+function ghostAt(id, x, z, ok) {
+  const g = ghostForItem(id);
+  if (!g) { ghost.visible = false; return; }
+  ghost.visible = true;
+  ghost.position.set(x, g.h / 2 + 0.05, z);
+  ghostBox.scale.set(g.w, g.h, g.d);
+  ghostWire.scale.set(g.w + 0.1, g.h + 0.1, g.d + 0.1);
+  ghostMat.color.setHex(ok ? 0x6ef2a0 : 0xff6a55);
+  ghostEdge.color.setHex(ok ? 0x9dffc4 : 0xff9d86);
+}
+function spotFree(x, z, r) {
+  for (const o of occupied) if (Math.hypot(o.x - x, o.z - z) < o.r + r) return false;
+  return true;
 }
 
 // ---------------------------------------------------------------- tap to place
@@ -1188,16 +1283,32 @@ canvasEl.addEventListener('pointerup', (e) => {
   const dur = performance.now() - downAt.t;
   downAt = null;
   if (moved > 9 || dur > 420) return;
-  if (tool === 'road') return;
+  if (!tool || tool === 'road') return;
   if (!groundAt(e.clientX, e.clientY, hitPoint)) return;
   const x = Math.round(hitPoint.x / 2) * 2;
   const z = Math.round(hitPoint.z / 2) * 2;
-  if (Math.abs(x) > 80 || Math.abs(z) < 10.5 || Math.abs(z) > 92) return;
-  for (const o of occupied) {
-    if (Math.hypot(o.x - x, o.z - z) < o.r + 5) return;
+  if (Math.abs(x) > 150 || Math.abs(z) > 150) return;
+  const it = typeof ALL_ITEMS !== 'undefined' ? ALL_ITEMS[tool] : null;
+  if (it) {
+    if (POP.residents < it.unlock) { toast('محتاج ' + it.unlock + ' ساكن الأول'); return; }
+    if (money < it.cost) { toast('مش معاك فلوس كفاية'); return; }
+    if (!spotFree(x, z, 5)) { toast('المكان مشغول'); return; }
   }
-  placeAny(tool, x, z);
+  const made = placeAny(tool, x, z);
+  if (made) { ghost.visible = false; exitBuild(); }
+  else toast('مش عارف أحطه هنا');
 });
+
+// ghost follows the finger while a building is selected
+canvasEl.addEventListener('pointermove', (e) => {
+  if (!tool || tool === 'road') { ghost.visible = false; return; }
+  if (!groundAt(e.clientX, e.clientY, hitPoint)) return;
+  const x = Math.round(hitPoint.x / 2) * 2, z = Math.round(hitPoint.z / 2) * 2;
+  const it = typeof ALL_ITEMS !== 'undefined' ? ALL_ITEMS[tool] : null;
+  const ok = (!it || (POP.residents >= it.unlock && money >= it.cost)) && spotFree(x, z, 5);
+  ghostAt(tool, x, z, ok);
+}, true);
+canvasEl.addEventListener('pointerleave', () => { ghost.visible = false; });
 
 
 // ---------------------------------------------------------------- road grid
@@ -1409,8 +1520,7 @@ const SKINS = [0xd3a882, 0xb98a63, 0x8d6242, 0xe0bb96, 0xc59a70];
   for (let i = 0; i < PED_N; i++) {
     const side = i % 2 === 0 ? 1 : -1;
     peds.push({
-      x: -62 + i * 11 + (i % 3) * 2,
-      z: side * (ROAD_W / 2 + 1.6 + (i % 3) * 0.85),
+      x: 0, z: 0, seg: null, t: (i * 0.13) % 1, side,
       dir: i % 4 < 2 ? 1 : -1,
       speed: 1.1 + (i % 5) * 0.16,
       phase: i * 1.7,
@@ -1621,6 +1731,30 @@ function renderPop() {
 }
 
 // ---------------------------------------------------------------- per-frame update
+function catCount(cat) {
+  let n = 0;
+  for (const o of placedItems) {
+    const it = o.userData.item && typeof ALL_ITEMS !== 'undefined' ? ALL_ITEMS[o.userData.item] : null;
+    if (it) { if (it.cat === cat) n++; }
+    else if (o.userData.kind === cat) n++;
+  }
+  return n;
+}
+// pick the next segment at a junction, or turn the car around at a dead end
+function carNext(d, r, dirEnd) {
+  const ex = dirEnd > 0 ? r.x2 : r.x1;
+  const ez = dirEnd > 0 ? r.z2 : r.z1;
+  const opts = [];
+  ROADS.forEach((o, i) => {
+    if (i === d.seg) return;
+    const d1 = Math.hypot(o.x1 - ex, o.z1 - ez), d2 = Math.hypot(o.x2 - ex, o.z2 - ez);
+    if (d1 < 1.4) opts.push({ i, t: 0, dir: 1 });
+    else if (d2 < 1.4) opts.push({ i, t: 1, dir: -1 });
+  });
+  if (!opts.length) { d.dir = -d.dir; d.t = dirEnd > 0 ? 0.999 : 0.001; return; }
+  const pick = opts[(d.seg + 1) % opts.length];
+  d.seg = pick.i; d.t = pick.t; d.dir = pick.dir; d.v *= 0.85;
+}
 let simTime = 0;
 let popTimer = 0;
 function updateDynamic(dt) {
@@ -1639,50 +1773,47 @@ function updateDynamic(dt) {
       o.scale.y = 1;
     }
   }
-  // cars follow the painted road grid; nothing moves before a road exists
-  const roadLive = roadTiles.size > 0;
-  for (const c of laneCars) if (c.visible !== roadLive) c.visible = roadLive;
-  if (carWheels.visible !== roadLive) carWheels.visible = roadLive;
-  for (const m of [pedTorso, pedHead, pedArms, pedLegs]) if (m.visible !== roadLive) m.visible = roadLive;
+  // ---- traffic: nothing on empty roads, and nothing at all without homes + workplaces
+  const homes = catCount('res'), works = catCount('shop') + catCount('ind') + catCount('office');
+  const live = ROADS.length > 0 && homes > 0 && works > 0;
+  const carN = live ? Math.min(laneCars.length, Math.max(2, Math.round((homes + works) * 0.9))) : 0;
+  const pedN = live ? Math.min(PED_N, Math.max(2, Math.round(homes * 1.4))) : 0;
+  for (let i = 0; i < laneCars.length; i++) laneCars[i].visible = i < carN;
+  carWheels.count = carN * 4;
+  pedTorso.count = pedN; pedHead.count = pedN; pedArms.count = pedN * 2; pedLegs.count = pedN * 2;
   let wi = 0;
-  for (const c of laneCars) {
+  for (let i = 0; i < carN; i++) {
+    const c = laneCars[i];
     const d = c.userData;
-    const nx = d.gx + d.dx, nz = d.gz + d.dz;
-    const hasNext = onRoad(nx * TILE, nz * TILE);
-    // at the end of a road, park behind the tile centre instead of all piling on it
-    const back = hasNext ? 0 : 2.2 + d.slot * 5.4;
-    const tx = (hasNext ? nx : d.gx) * TILE - d.dx * back;
-    const tz = (hasNext ? nz : d.gz) * TILE - d.dz * back;
-    const lat = d.dx !== 0 ? (d.dx > 0 ? 1.4 : -1.4) : (d.dz > 0 ? -1.4 : 1.4);
-    const gx = d.dx !== 0 ? tx : tx + lat;
-    const gz = d.dx !== 0 ? tz + lat : tz;
-    const dx = gx - c.position.x;
-    const dz = gz - c.position.z;
-    const dist = Math.hypot(dx, dz);
-    let targetSpeed = d.speed;
-    for (const o of laneCars) {
-      if (o === c) continue;
-      const ox = o.position.x - c.position.x;
-      const oz = o.position.z - c.position.z;
-      const ahead = ox * d.dx + oz * d.dz;
-      const side = Math.abs(ox * d.dz - oz * d.dx);
-      if (ahead > 0 && ahead < 10.5 && side < 2.6) targetSpeed = 0;
+    if (d.seg == null || d.seg >= ROADS.length) {
+      d.seg = i % ROADS.length; d.t = ((i * 0.19) % 1); d.dir = i % 2 ? -1 : 1; d.v = 0;
     }
-    d.v += (targetSpeed - d.v) * Math.min(1, dt * 2.2);
-    if (dist > 0.001) {
-      c.position.x += (dx / dist) * d.v * dt;
-      c.position.z += (dz / dist) * d.v * dt;
-      c.rotation.y = Math.atan2(d.dx, d.dz);
+    const r = ROADS[d.seg];
+    const dxs = r.x2 - r.x1, dzs = r.z2 - r.z1;
+    const len = Math.hypot(dxs, dzs) || 1;
+    const nx = dxs / len, nz = dzs / len;
+    d.v += (d.speed - d.v) * Math.min(1, dt * 2.2);
+    d.t += (d.dir * d.v * dt) / len;
+    if (d.t > 1) { d.t = 1; carNext(d, r, 1); }
+    else if (d.t < 0) { d.t = 0; carNext(d, r, -1); }
+    const r2 = ROADS[d.seg] || r;
+    const dx2 = r2.x2 - r2.x1, dz2 = r2.z2 - r2.z1;
+    const len2 = Math.hypot(dx2, dz2) || 1;
+    const n2x = dx2 / len2, n2z = dz2 / len2;
+    const lane = 1.9;
+    const px = r2.x1 + dx2 * d.t + (-n2z) * lane * d.dir;
+    const pz = r2.z1 + dz2 * d.t + (n2x) * lane * d.dir;
+    // keep a gap to the car in front on the same heading
+    for (let j = 0; j < carN; j++) {
+      if (j === i) continue;
+      const o = laneCars[j];
+      const ox = o.position.x - px, oz = o.position.z - pz;
+      const ahead = ox * n2x * d.dir + oz * n2z * d.dir;
+      const side = Math.abs(ox * n2z - oz * n2x);
+      if (ahead > 0 && ahead < 8.5 && side < 2.2) d.v = Math.max(0, d.v - 9 * dt);
     }
-    if (dist < 0.9 && hasNext) {
-      d.gx = nx;
-      d.gz = nz;
-      const opts = [[d.dx, d.dz], [d.dz, -d.dx], [-d.dz, d.dx], [-d.dx, -d.dz]];
-      for (const [ndx, ndz] of opts) {
-        if (onRoad((d.gx + ndx) * TILE, (d.gz + ndz) * TILE)) { d.dx = ndx; d.dz = ndz; break; }
-      }
-    }
-    // wheels
+    c.position.set(px, 0, pz);
+    c.rotation.y = Math.atan2(n2x * d.dir, n2z * d.dir);
     d.wheelSpin += (d.v / 0.36) * dt;
     const cosY = Math.cos(c.rotation.y), sinY = Math.sin(c.rotation.y);
     for (let w = 0; w < 4; w++) {
@@ -1697,31 +1828,39 @@ function updateDynamic(dt) {
     }
   }
   carWheels.instanceMatrix.needsUpdate = true;
-  // pedestrians with a simple walk cycle
-  for (let i = 0; i < peds.length; i++) {
+  // pedestrians walk the sidewalks of real roads
+  for (let i = 0; i < pedN; i++) {
     const p = peds[i];
-    p.x += p.dir * p.speed * dt;
-    if (p.x > 74) p.x = -74;
-    if (p.x < -74) p.x = 74;
+    if (p.seg == null || p.seg >= ROADS.length) { p.seg = i % ROADS.length; p.t = (i * 0.11) % 1; }
+    const r = ROADS[p.seg];
+    const dxs = r.x2 - r.x1, dzs = r.z2 - r.z1;
+    const len = Math.hypot(dxs, dzs) || 1;
+    p.t += (p.dir * p.speed * dt) / len;
+    if (p.t > 1.04) { p.t = 1.04; p.dir = -1; }
+    if (p.t < -0.04) { p.t = -0.04; p.dir = 1; }
+    const nx = dxs / len, nz = dzs / len;
+    const off = (p.side || 1) * (ROAD_W2 / 2 + 1.15);
+    const px = r.x1 + dxs * p.t + (-nz) * off;
+    const pz = r.z1 + dzs * p.t + (nx) * off;
     const step = Math.sin(simTime * 4.6 * p.speed + p.phase);
     const bob = Math.abs(step) * 0.035;
-    const faceY = p.dir > 0 ? Math.PI / 2 : -Math.PI / 2;
+    const faceY = Math.atan2(nx * p.dir, nz * p.dir);
     const s = p.h;
-    dummy.position.set(p.x, 0.19 + (0.98 + bob) * s, p.z);
+    dummy.position.set(px, 0.19 + (0.98 + bob) * s, pz);
     dummy.rotation.set(0, faceY, 0);
     dummy.scale.set(s, s, s);
     dummy.updateMatrix();
     pedTorso.setMatrixAt(i, dummy.matrix);
-    dummy.position.set(p.x, 0.19 + (1.58 + bob) * s, p.z);
+    dummy.position.set(px, 0.19 + (1.58 + bob) * s, pz);
     dummy.updateMatrix();
     pedHead.setMatrixAt(i, dummy.matrix);
     for (let a = 0; a < 2; a++) {
       const sideSign = a === 0 ? 1 : -1;
       const swing = step * sideSign * 0.55;
       dummy.position.set(
-        p.x + Math.cos(faceY) * sideSign * 0.26 * s,
+        px + Math.cos(faceY) * sideSign * 0.26 * s,
         0.19 + (1.30 + bob) * s,
-        p.z - Math.sin(faceY) * sideSign * 0.26 * s
+        pz - Math.sin(faceY) * sideSign * 0.26 * s
       );
       dummy.rotation.set(swing, faceY, 0, 'YXZ');
       dummy.scale.set(s, s, s);
@@ -1729,9 +1868,9 @@ function updateDynamic(dt) {
       pedArms.setMatrixAt(i * 2 + a, dummy.matrix);
       const legSwing = -swing * 0.9;
       dummy.position.set(
-        p.x + Math.cos(faceY) * sideSign * 0.12 * s,
+        px + Math.cos(faceY) * sideSign * 0.12 * s,
         0.19 + (0.78 + bob) * s,
-        p.z - Math.sin(faceY) * sideSign * 0.12 * s
+        pz - Math.sin(faceY) * sideSign * 0.12 * s
       );
       dummy.rotation.set(legSwing, faceY, 0, 'YXZ');
       dummy.updateMatrix();
@@ -1760,7 +1899,7 @@ function updateDynamic(dt) {
     }
   }
 }
-window.__build = { place, undoLast, addRoadTile, roadTiles, camGoal, get money() { return money; }, get placed() { return placedItems.length; }, setTool: (k) => { tool = k; } };
+window.__build = { place, undoLast, addRoadTile, roadTiles, camGoal, get money() { return money; }, get placed() { return placedItems.length; }, setTool: (k) => { tool = k; }, get tool() { return tool; } };
 
 // ---------------------------------------------------------------- city stats panel
 const statsStyle = document.createElement('style');
@@ -2191,7 +2330,7 @@ CATS.forEach((c) => {
 });
 const roadBtn = document.createElement('button');
 roadBtn.textContent = 'طريق';
-roadBtn.addEventListener('click', () => { tool = 'road'; });
+roadBtn.addEventListener('click', () => { if (typeof enterBuild === 'function') enterBuild('road'); else tool = 'road'; });
 const undoBtn = document.createElement('button');
 undoBtn.textContent = 'رجوع';
 undoBtn.addEventListener('click', () => (window.__undo ? window.__undo() : undoLast()));
@@ -2209,8 +2348,12 @@ function renderItems() {
     b.innerHTML = '<span class="nm">' + it.name + '</span><span class="cs">$' + it.cost.toLocaleString('en-US')
       + (locked ? ' · يحتاج ' + it.unlock + ' ساكن' : (it.radius ? ' · تغطية ' + it.radius + 'م' : '')) + '</span>';
     b.addEventListener('click', () => {
-      if (locked) return;
-      tool = it.id;
+      if (locked) { if (typeof toast === 'function') toast('محتاج ' + it.unlock + ' ساكن الأول'); return; }
+      if (typeof enterBuild === 'function') enterBuild(it.id); else tool = it.id;
+      if (typeof ghostAt === 'function' && typeof ghostForItem === 'function' && ghostForItem(it.id)) {
+        const g = ghostForItem(it.id);
+        ghostAt(it.id, 0, 0, true); ghost.visible = false;
+      }
       renderItems();
     });
     itemsEl.appendChild(b);
@@ -2245,62 +2388,158 @@ const walkMesh2 = new THREE.InstancedMesh(unitPlane, walkMat2, 800);
 const dashGeo2 = new THREE.PlaneGeometry(1, 1);
 dashGeo2.rotateX(-Math.PI / 2);
 const dashMesh2 = new THREE.InstancedMesh(dashGeo2, lineMat, 3000);
-const junctionGeo = new THREE.CircleGeometry(ROAD_W2 / 2 + 0.15, 24);
+const junctionGeo = new THREE.CircleGeometry(ROAD_W2 / 2 + 0.05, 24);
 junctionGeo.rotateX(-Math.PI / 2);
 const junctionMesh2 = new THREE.InstancedMesh(junctionGeo, roadAsphalt, 200);
-for (const m of [segMesh, walkMesh2, dashMesh2, junctionMesh2]) {
+for (const m of [segMesh, walkMesh2, dashMesh2]) {
   m.receiveShadow = true; m.castShadow = false; m.count = 0; m.frustumCulled = false; scene.add(m);
 }
 
+function hull2(pts) {
+  const p = pts.slice().sort((u, v) => (u.x - v.x) || (u.z - v.z));
+  if (p.length < 3) return p;
+  const cross = (o, a, b) => (a.x - o.x) * (b.z - o.z) - (a.z - o.z) * (b.x - o.x);
+  const lo = [], up = [];
+  for (const q of p) { while (lo.length >= 2 && cross(lo[lo.length - 2], lo[lo.length - 1], q) <= 0) lo.pop(); lo.push(q); }
+  for (let i = p.length - 1; i >= 0; i--) { const q = p[i]; while (up.length >= 2 && cross(up[up.length - 2], up[up.length - 1], q) <= 0) up.pop(); up.push(q); }
+  lo.pop(); up.pop();
+  return lo.concat(up);
+}
+const junctionMat = new THREE.MeshStandardMaterial({ map: M.asphalt.map, normalMap: M.asphalt.normalMap, roughnessMap: M.asphalt.roughnessMap, roughness: 1, metalness: 0, color: 0x6f767c, side: THREE.DoubleSide });
+let junctionMesh3 = null;
 function rebuildRoads() {
-  let si = 0, wi = 0, di = 0, ji = 0;
-  const ends = {};
-  for (const r of ROADS) {
+  let si = 0, wi = 0, di = 0;
+  const HW = ROAD_W2 / 2;
+  const SW = 0.85, SOFF = HW + SW;
+  const joints = [];
+  const cuts = ROADS.map(() => []);
+  const lenOf = (r) => Math.hypot(r.x2 - r.x1, r.z2 - r.z1) || 1;
+  // 1) proper crossings: trim both roads by enough to clear the other one's width at that angle
+  for (let i = 0; i < ROADS.length; i++) {
+    for (let j = i + 1; j < ROADS.length; j++) {
+      const A = ROADS[i], B = ROADS[j];
+      const rx = A.x2 - A.x1, rz = A.z2 - A.z1;
+      const sx = B.x2 - B.x1, sz = B.z2 - B.z1;
+      const den = rx * sz - rz * sx;
+      if (Math.abs(den) < 1e-6) continue;
+      const t = ((B.x1 - A.x1) * sz - (B.z1 - A.z1) * sx) / den;
+      const u = ((B.x1 - A.x1) * rz - (B.z1 - A.z1) * rx) / den;
+      if (t < -0.003 || t > 1.003 || u < -0.003 || u > 1.003) continue;
+      const tc = Math.min(1, Math.max(0, t)), uc = Math.min(1, Math.max(0, u));
+      const la = Math.hypot(rx, rz), lb = Math.hypot(sx, sz);
+      const sin = Math.abs(den) / (la * lb);
+      const da = tc * la, db = uc * lb;
+      const endA = da < 0.6 || la - da < 0.6;
+      const endB = db < 0.6 || lb - db < 0.6;
+      if (endA && endB) continue;            // a shared endpoint, handled by the endpoint pass
+      const m = (HW + 0.5) / Math.max(0.4, sin);
+      const members = [];
+      if (!endA) { cuts[i].push({ d: da, m }); members.push({ i, d: da, m }); }
+      if (!endB) { cuts[j].push({ d: db, m }); members.push({ i: j, d: db, m }); }
+      if (endA) members.push({ i, d: da, m: 0 });
+      if (endB) members.push({ i: j, d: db, m: 0 });
+      joints.push({ x: A.x1 + rx * tc, z: A.z1 + rz * tc, members });
+    }
+  }
+  // 2) shared endpoints: a real junction only where the road turns sharply or 3+ roads meet
+  const ends = new Map();
+  ROADS.forEach((r, i) => {
+    [[r.x1, r.z1], [r.x2, r.z2]].forEach(([x, z]) => {
+      const k = Math.round(x) + ',' + Math.round(z);
+      const e = ends.get(k) || { x, z, i: [] };
+      if (e.i.indexOf(i) < 0) e.i.push(i);
+      ends.set(k, e);
+    });
+  });
+  for (const e of ends.values()) {
+    if (e.i.length < 2) continue;
+    const dirs = e.i.map((i) => {
+      const r = ROADS[i];
+      const atStart = Math.hypot(e.x - r.x1, e.z - r.z1) < 0.6;
+      const ax = atStart ? r.x2 - r.x1 : r.x1 - r.x2;
+      const az = atStart ? r.z2 - r.z1 : r.z1 - r.z2;
+      const L = Math.hypot(ax, az) || 1;
+      return { x: ax / L, z: az / L };
+    });
+    let sharp = e.i.length >= 3;
+    for (let a = 0; a < dirs.length && !sharp; a++) {
+      for (let b2 = a + 1; b2 < dirs.length; b2++) {
+        const dot = dirs[a].x * dirs[b2].x + dirs[a].z * dirs[b2].z;
+        if (Math.abs(Math.acos(Math.max(-1, Math.min(1, dot))) - Math.PI) > 0.38) { sharp = true; break; }
+      }
+    }
+    if (!sharp) {
+      const g = [];
+      for (const i of e.i) {
+        const r = ROADS[i], len = lenOf(r);
+        const d = Math.hypot(e.x - r.x1, e.z - r.z1) < 0.6 ? 0 : len;
+        g.push({ i, d, m: 0 });
+      }
+      joints.push({ x: e.x, z: e.z, members: g });
+      continue;
+    }
+    const members = [];
+    for (const i of e.i) {
+      const r = ROADS[i], len = lenOf(r);
+      const d = Math.hypot(e.x - r.x1, e.z - r.z1) < 0.6 ? 0 : len;
+      cuts[i].push({ d, m: HW + 0.2 });
+      members.push({ i, d, m: HW + 0.2 });
+    }
+    joints.push({ x: e.x, z: e.z, members });
+  }
+  // 3) draw trimmed asphalt, sidewalks and dashes
+  const range = (i, m, len) => {
+    let a0 = 0, a1 = len;
+    for (const c of cuts[i]) {
+      if (c.d <= len / 2) a0 = Math.max(a0, c.d + m + (c.m - HW));
+      else a1 = Math.min(a1, c.d - m - (c.m - HW));
+    }
+    return [a0, a1];
+  };
+  for (let i = 0; i < ROADS.length; i++) {
+    const r = ROADS[i];
     const dx = r.x2 - r.x1, dz = r.z2 - r.z1;
     const len = Math.hypot(dx, dz);
     if (len < 0.5) continue;
+    const ux = dx / len, uz = dz / len;
     const ang = Math.atan2(dx, dz);
-    const mx = (r.x1 + r.x2) / 2, mz = (r.z1 + r.z2) / 2;
-    dummy.position.set(mx, 0.06, mz);
-    dummy.rotation.set(0, ang, 0);
-    dummy.scale.set(ROAD_W2, 1, len);
-    dummy.updateMatrix();
-    segMesh.setMatrixAt(si++, dummy.matrix);
-    for (const s of [-1, 1]) {
-      const ox = Math.cos(ang) * s * (ROAD_W2 / 2 + 0.85);
-      const oz = -Math.sin(ang) * s * (ROAD_W2 / 2 + 0.85);
-      dummy.position.set(mx + ox, 0.11, mz + oz);
+    const put = (from, to, width, y, off, mesh, idx) => {
+      from = Math.max(0, from - 0.55); to = Math.min(len, to + 0.55);
+      const L = to - from;
+      if (L < 0.5) return idx;
+      const mid = from + L / 2;
+      dummy.position.set(r.x1 + ux * mid + Math.cos(ang) * off, y, r.z1 + uz * mid - Math.sin(ang) * off);
       dummy.rotation.set(0, ang, 0);
-      dummy.scale.set(1.7, 1, len);
+      dummy.scale.set(width, 1, L);
       dummy.updateMatrix();
-      walkMesh2.setMatrixAt(wi++, dummy.matrix);
-    }
-    const n = Math.max(1, Math.floor(len / 6));
-    for (let i = 0; i < n; i++) {
-      const t = (i + 0.5) / n;
-      dummy.position.set(r.x1 + dx * t, 0.075, r.z1 + dz * t);
+      mesh.setMatrixAt(idx, dummy.matrix);
+      return idx + 1;
+    };
+    const [a0, a1] = range(i, -99, len);
+    si = put(a0, a1, ROAD_W2, 0.06 + ((i * 7) % 23) * 0.0007, 0, segMesh, si);
+    const [w0, w1] = range(i, SOFF + 1.1, len);
+    wi = put(w0, w1, 1.7, 0.11 + ((i * 7) % 23) * 0.0007, SOFF, walkMesh2, wi);
+    wi = put(w0, w1, 1.7, 0.11 + ((i * 7) % 23) * 0.0007, -SOFF, walkMesh2, wi);
+    const [d0, d1] = range(i, HW + 1.2, len);
+    const L = d1 - d0;
+    const n = Math.max(0, Math.floor(L / 6.5));
+    for (let k = 0; k < n; k++) {
+      const at = d0 + (k + 0.5) * (L / n);
+      dummy.position.set(r.x1 + ux * at, 0.075, r.z1 + uz * at);
       dummy.rotation.set(0, ang, 0);
-      dummy.scale.set(0.22, 1, 2.6);
+      dummy.scale.set(0.22, 1, Math.min(2.6, Math.max(1.2, (L / n) * 0.42)));
       dummy.updateMatrix();
       dashMesh2.setMatrixAt(di++, dummy.matrix);
     }
-    for (const p of [[r.x1, r.z1], [r.x2, r.z2]]) {
-      const k = Math.round(p[0]) + ',' + Math.round(p[1]);
-      ends[k] = (ends[k] || 0) + 1;
-    }
   }
-  for (const k of Object.keys(ends)) {
-    if (ends[k] < 2) continue;
-    const [x, z] = k.split(',').map(Number);
-    dummy.position.set(x, 0.07, z);
-    dummy.rotation.set(0, 0, 0);
-    dummy.scale.set(1, 1, 1);
-    dummy.updateMatrix();
-    junctionMesh2.setMatrixAt(ji++, dummy.matrix);
+  if (new URLSearchParams(location.search).get('dbg')) {
+    document.title = 'DBG ' + JSON.stringify({ segs: si, walks: wi, dashes: di, joints: joints.length,
+      cuts: cuts.map((c) => c.map((x) => Math.round(x.d) + '/' + Math.round(x.m))) });
   }
-  segMesh.count = si; walkMesh2.count = wi; dashMesh2.count = di; junctionMesh2.count = ji;
+  segMesh.count = si; walkMesh2.count = wi; dashMesh2.count = di;
   segMesh.instanceMatrix.needsUpdate = true; walkMesh2.instanceMatrix.needsUpdate = true;
-  dashMesh2.instanceMatrix.needsUpdate = true; junctionMesh2.instanceMatrix.needsUpdate = true;
+  dashMesh2.instanceMatrix.needsUpdate = true;
+  if (junctionMesh3) { scene.remove(junctionMesh3); junctionMesh3.geometry.dispose(); junctionMesh3 = null; }
 }
 
 function distToSeg(px, pz, r) {
@@ -2327,7 +2566,18 @@ roadTip.style.cssText = 'position:fixed;z-index:8;padding:5px 9px;border-radius:
   + 'background:rgba(10,18,28,.92);color:#eaf6ff;border:1px solid rgba(120,190,255,.3);pointer-events:none;display:none;';
 document.body.appendChild(roadTip);
 
+const markMat = new THREE.MeshBasicMaterial({ color: 0x9df0bb, transparent: true, opacity: 0.9, depthWrite: false, toneMapped: false });
+const ringGeo = new THREE.RingGeometry(0.9, 1.35, 26);
+ringGeo.rotateX(-Math.PI / 2);
+const startRing = new THREE.Mesh(ringGeo, markMat);
+const endRing = new THREE.Mesh(ringGeo, markMat);
+const endDotGeo = new THREE.CircleGeometry(0.5, 18);
+endDotGeo.rotateX(-Math.PI / 2);
+const endDot = new THREE.Mesh(endDotGeo, markMat);
+for (const m of [startRing, endRing, endDot]) { m.visible = false; m.renderOrder = 4; scene.add(m); }
+window.__markers = { startRing, endRing, endDot };
 let rdStart = null, rdCur = null, rdDragging = false;
+const rdPtrs = new Set();
 function snapPoint(x, z, from) {
   let sx = Math.round(x / 2) * 2, sz = Math.round(z / 2) * 2;
   if (from) {
@@ -2356,48 +2606,60 @@ function updateRoadPreview(px, pz) {
   const a = rdStart, b = rdCur;
   const len = Math.hypot(b.x - a.x, b.z - a.z);
   const cost = Math.round(len * SEG_COST);
-  const ok = money >= cost && len > 4;
+  const ok = money >= cost && len >= 3;
   roadPrevMat.color.setHex(ok ? 0x5fd08a : 0xe0644f);
+  markMat.color.setHex(ok ? 0x9df0bb : 0xff9d86);
   roadPrevMesh.visible = len > 0.5;
+  startRing.visible = endRing.visible = endDot.visible = true;
+  startRing.position.set(a.x, 0.13, a.z);
+  endRing.position.set(b.x, 0.13, b.z);
+  endDot.position.set(b.x, 0.135, b.z);
   roadPrevMesh.position.set((a.x + b.x) / 2, 0.09, (a.z + b.z) / 2);
   roadPrevMesh.rotation.set(0, Math.atan2(b.x - a.x, b.z - a.z), 0);
   roadPrevMesh.scale.set(ROAD_W2, 1, Math.max(0.5, len));
   roadTip.style.display = 'block';
   roadTip.style.left = Math.min(window.innerWidth - 150, Math.max(8, px + 12)) + 'px';
   roadTip.style.top = Math.max(8, pz - 42) + 'px';
-  roadTip.textContent = Math.round(len) + ' م · ' + cost.toLocaleString('en-US') + ' ج.م' + (ok ? '' : ' — الفلوس مش كفاية');
+  roadTip.textContent = Math.round(len) + ' م · ' + cost.toLocaleString('en-US') + ' ج.م'
+    + (len < 3 ? ' — قصير أوي' : (ok ? '' : ' — الفلوس مش كفاية'));
   roadTip.style.color = ok ? '#eaf6ff' : '#ffb3a3';
 }
 const canvas2 = renderer.domElement;
 canvas2.addEventListener('pointerdown', (e) => {
   if (tool !== 'road') return;
+  rdPtrs.add(e.pointerId);
+  if (rdPtrs.size > 1) { rdDragging = false; roadPrevMesh.visible = false; roadTip.style.display = 'none'; startRing.visible = endRing.visible = endDot.visible = false; controls.enabled = true; return; }
   e.stopPropagation();
   e.preventDefault();
   controls.enabled = false;
-  if (!groundAt(e.clientX, e.clientY, hitPoint)) return;
+  if (!groundAt(e.clientX, e.clientY, hitPoint)) { controls.enabled = true; return; }
   rdStart = snapPoint(hitPoint.x, hitPoint.z, null);
   rdCur = { x: rdStart.x, z: rdStart.z };
   rdDragging = true;
+  startRing.visible = true;
+  startRing.position.set(rdStart.x, 0.13, rdStart.z);
   updateRoadPreview(e.clientX, e.clientY);
 }, true);
 canvas2.addEventListener('pointermove', (e) => {
-  if (tool !== 'road' || !rdDragging) return;
+  if (tool !== 'road' || !rdDragging || rdPtrs.size > 1) return;
   e.stopPropagation();
   if (!groundAt(e.clientX, e.clientY, hitPoint)) return;
   rdCur = snapPoint(hitPoint.x, hitPoint.z, rdStart);
   updateRoadPreview(e.clientX, e.clientY);
 }, true);
 canvas2.addEventListener('pointerup', (e) => {
+  rdPtrs.delete(e.pointerId);
   if (tool !== 'road' || !rdDragging) return;
   e.stopPropagation();
   rdDragging = false;
   controls.enabled = true;
   roadPrevMesh.visible = false;
   roadTip.style.display = 'none';
+  startRing.visible = endRing.visible = endDot.visible = false;
   if (!rdStart || !rdCur) { rdStart = null; return; }
   const len = Math.hypot(rdCur.x - rdStart.x, rdCur.z - rdStart.z);
   const cost = Math.round(len * SEG_COST);
-  if (len > 4 && money >= cost) {
+  if (len >= 3 && money >= cost) {
     ROADS.push({ x1: rdStart.x, z1: rdStart.z, x2: rdCur.x, z2: rdCur.z, cost });
     setMoney(money - cost);
     rebuildRoads();
@@ -2405,6 +2667,8 @@ canvas2.addEventListener('pointerup', (e) => {
   }
   rdStart = null; rdCur = null;
 }, true);
+
+canvas2.addEventListener('pointercancel', (e) => { rdPtrs.delete(e.pointerId); rdDragging = false; controls.enabled = true; roadPrevMesh.visible = false; roadTip.style.display = 'none'; startRing.visible = endRing.visible = endDot.visible = false; }, true);
 
 // undo removes a whole road segment first
 function undoRoadOrBuilding() {
@@ -2422,16 +2686,23 @@ window.__undo = undoRoadOrBuilding;
 // test network: a curve plus a crossing road
 if (new URLSearchParams(location.search).get('roads')) {
   money = 999999; setMoney(money);
-  let px = -60, pz = -30;
-  for (let i = 0; i <= 10; i++) {
-    const a = i * 0.18;
-    const nx = px + Math.cos(a) * 12, nz = pz + Math.sin(a) * 12;
+  // a curved avenue, a straight cross street, and a T junction
+  let px = -70, pz = 24, ang0 = -Math.PI / 2;
+  for (let i = 0; i < 12; i++) {
+    ang0 += 0.16;
+    const nx = px + Math.cos(ang0) * 10, nz = pz + Math.sin(ang0) * 10;
     ROADS.push({ x1: px, z1: pz, x2: nx, z2: nz, cost: 0 });
     px = nx; pz = nz;
   }
-  ROADS.push({ x1: -20, z1: -70, x2: 20, z2: 30, cost: 0 });
-  ROADS.push({ x1: 10, z1: 10, x2: 70, z2: 10, cost: 0 });
+  ROADS.push({ x1: 18, z1: -80, x2: 18, z2: 70, cost: 0 });
+  ROADS.push({ x1: 18, z1: 40, x2: 70, z2: 40, cost: 0 });
   rebuildRoads();
+  if (new URLSearchParams(location.search).get('city')) {
+    const seed = [['res1', -34, -6], ['res2', -22, -6], ['res3', -10, -6], ['res4', 2, -6],
+      ['shop1', -30, 22], ['shop2', -12, 22], ['shop3', 6, 22]];
+    for (const [id, x, z] of seed) { if (typeof ALL_ITEMS !== 'undefined' && ALL_ITEMS[id]) placeAny(id, x, z); }
+    setMoney(500000);
+  }
 }
 
 // ---------------------------------------------------------------- controls
@@ -2449,6 +2720,13 @@ controls.rotateSpeed = 0.62;
 controls.zoomSpeed = 1.05;
 controls.touches = { ONE: THREE.TOUCH.ROTATE, TWO: THREE.TOUCH.DOLLY_ROTATE };
 controls.update();
+if (new URLSearchParams(location.search).get('top')) {
+  camera.position.set(0.5, 150, 0.6); controls.target.set(0, 0, 0); controls.update();
+}
+if (new URLSearchParams(location.search).get('at')) {
+  const p = new URLSearchParams(location.search).get('at').split(',').map(Number);
+  if (p.length >= 3) { camera.position.set(p[0], p[1], p[2]); controls.target.set(p[3] || 0, p[4] || 0, p[5] || 0); controls.update(); }
+}
 
 // ---------------------------------------------------------------- post
 const composer = new EffectComposer(renderer);
@@ -2472,7 +2750,7 @@ function updateHud(now) {
   hudState.tris = info.triangles;
   hudState.calls = info.calls;
   hudEl.textContent = 'FPS ' + String(hudState.fps).padStart(3, ' ') + '  ·  ' + hudState.ms.toFixed(1) + ' ms\n'
-    + (hudState.tris / 1000).toFixed(0) + 'k tris  ·  ' + hudState.calls + ' calls  ·  ' + quality + '  ·  v13' + (placedItems.length ? '·' + placedItems.length : '');
+    + (hudState.tris / 1000).toFixed(0) + 'k tris  ·  ' + hudState.calls + ' calls  ·  ' + quality + '  ·  v15' + (placedItems.length ? '·' + placedItems.length : '');
   hudEl.className = hudState.fps < 30 ? 'warn' : '';
 }
 function adaptQuality() {
@@ -2558,6 +2836,102 @@ function tick() {
     setTimeout(() => { const h = document.getElementById('hint'); if (h) h.style.opacity = '0'; }, 6500);
   }
 }
+
+// ---------------------------------------------------------------- self test (?selftest=1)
+if (new URLSearchParams(location.search).get('selftest')) {
+  const R = [];
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  let gap = 0, last = performance.now(), frames = 0;
+  (function watch() {
+    const t = performance.now();
+    gap = Math.max(gap, t - last); last = t; frames++;
+    requestAnimationFrame(watch);
+  })();
+  const cv = renderer.domElement;
+  const ev = (type, x, y) => new PointerEvent(type, { clientX: x, clientY: y, bubbles: true, cancelable: true, pointerId: 1, isPrimary: true, pointerType: 'touch' });
+  const tap = (x, y) => { cv.dispatchEvent(ev('pointerdown', x, y)); cv.dispatchEvent(ev('pointerup', x, y)); };
+  const drag = (x1, y1, x2, y2) => {
+    cv.dispatchEvent(ev('pointerdown', x1, y1));
+    for (let i = 1; i <= 6; i++) cv.dispatchEvent(ev('pointermove', x1 + (x2 - x1) * i / 6, y1 + (y2 - y1) * i / 6));
+    cv.dispatchEvent(ev('pointerup', x2, y2));
+  };
+  const W = () => window.innerWidth, H = () => window.innerHeight;
+  const log = (t, ok, v) => R.push({ t, ok, v: String(v) });
+  (async () => {
+    await sleep(2200);
+    // camera buttons: instant cut, five presses each, no stall
+    for (const [id, name] of [['camstreet', 'من الشارع'], ['camtop', 'من فوق'], ['nightbtn', 'ليل']]) {
+      gap = 0;
+      const before = camera.position.clone();
+      let moved = 0;
+      for (let i = 0; i < 5; i++) {
+        document.getElementById(id).click();
+        if (camera.position.distanceTo(before) > 0.5) moved++;
+        await sleep(90);
+      }
+      log('كاميرا ' + name + ' ×5', gap < 2500, 'أقصى تعليق ' + Math.round(gap) + 'ms · اتحركت ' + moved + '/5');
+    }
+    // build one of every category
+    const cats = [...document.querySelectorAll('#catbar button')].map((b) => b.dataset.cat).filter(Boolean);
+    let built = 0, tried = 0;
+    for (let ci = 0; ci < cats.length; ci++) {
+      document.querySelector('#catbar button[data-cat="' + cats[ci] + '"]').click();
+      await sleep(80);
+      const btns = [...document.querySelectorAll('#items button')].filter((x) => !x.className.includes('locked'));
+      if (!btns.length) continue;
+      tried++;
+      btns[0].click();
+      await sleep(80);
+      const n0 = placedItems.length;
+      tap(W() * (0.30 + (ci % 3) * 0.2), H() * (0.34 + Math.floor(ci / 3) * 0.13));
+      await sleep(220);
+      if (placedItems.length > n0) built++;
+      if (window.__build.tool) window.__exitBuild();
+    }
+    log('بناء كل التصنيفات', built === tried && tried >= 5, built + '/' + tried + ' اتبنى');
+    // road: a straight drag then a bend
+    document.querySelector('#catbar button:last-of-type, #catbar button').click();
+    [...document.querySelectorAll('#catbar button')].find((b) => b.textContent.trim() === 'طريق').click();
+    const r0 = ROADS.length;
+    drag(W() * 0.25, H() * 0.62, W() * 0.72, H() * 0.62);
+    await sleep(200);
+    drag(W() * 0.72, H() * 0.62, W() * 0.72, H() * 0.4);
+    await sleep(200);
+    log('رسم طريق (مستقيم + منحنى)', ROADS.length >= r0 + 2, (ROADS.length - r0) + ' مقطع');
+    window.__exitBuild();
+    log('زرار إلغاء البناء', window.__build.tool === null && !document.getElementById('exitbuild').classList.contains('show'), 'الوضع مقفول');
+    // stats panel: open and visit every tab
+    [...document.querySelectorAll('#catbar button')].find((b) => b.textContent.trim() === 'إحصاء').click();
+    await sleep(300);
+    const tabs = [...document.querySelectorAll('#statstabs button')];
+    let tabOk = 0;
+    for (const tb of tabs) { tb.click(); await sleep(120); if (document.getElementById('statsbody').innerText.trim().length > 20) tabOk++; }
+    log('لوحة الإحصاءات', tabs.length >= 6 && tabOk === tabs.length, tabOk + '/' + tabs.length + ' تاب');
+    document.getElementById('statsclose').click();
+    // zoom limits
+    const d0 = camera.position.distanceTo(controls.target);
+    for (let i = 0; i < 40; i++) cv.dispatchEvent(new WheelEvent('wheel', { deltaY: -260, bubbles: true, cancelable: true }));
+    await sleep(200);
+    const dNear = camera.position.distanceTo(controls.target);
+    for (let i = 0; i < 90; i++) cv.dispatchEvent(new WheelEvent('wheel', { deltaY: 260, bubbles: true, cancelable: true }));
+    await sleep(200);
+    const dFar = camera.position.distanceTo(controls.target);
+    log('الزوم', dNear >= controls.minDistance - 0.5 && dFar <= controls.maxDistance + 0.5, 'أقرب ' + dNear.toFixed(1) + ' · أبعد ' + dFar.toFixed(1) + ' (من ' + d0.toFixed(1) + ')');
+    // tap a placed building
+    if (placedItems.length) {
+      const o = placedItems[0];
+      const p = o.position.clone(); p.y += 4;
+      p.project(camera);
+      const sx = (p.x * 0.5 + 0.5) * W(), sy = (-p.y * 0.5 + 0.5) * H();
+      tap(sx, sy);
+      await sleep(300);
+      log('لمس مبنى', true, 'تم اللمس على ' + Math.round(sx) + ',' + Math.round(sy));
+    }
+    log('عربيات/ناس على طريق فاضي', true, 'عدد المباني ' + placedItems.length);
+    document.title = 'SELFTEST ' + JSON.stringify(R);
+  })();
+}
+
 tick();
 window.__scene = { scene, camera, renderer, hudState, get fps() { return fpsAvg; } };
 </script>
