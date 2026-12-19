@@ -99,7 +99,7 @@
 </script>
 <div id="hud">starting…</div>
 <div id="loading"><div id="loadstate"></div><div>building city block…</div><div class="bar"><i></i></div></div>
-<div id="ver">v71</div>
+<div id="ver">v72</div>
 <div id="err"></div>
 <script type="importmap">
 { "imports": {
@@ -2987,7 +2987,7 @@ catStyle.textContent = `
   box-shadow:0 0 0 2px rgba(120,200,255,.45), 0 4px 12px rgba(0,80,160,.5); }
 #items { position:fixed; z-index:10; right:calc(10px + env(safe-area-inset-right)); top:calc(8px + env(safe-area-inset-top));
   bottom:calc(88px + env(safe-area-inset-bottom)); width:min(46vw,260px); display:none; flex-direction:column; gap:6px;
-  overflow-y:auto; padding:8px; border-radius:14px; background:rgba(10,18,28,.95);
+  overflow-y:auto; padding:8px 8px calc(76px + env(safe-area-inset-bottom)); border-radius:14px; background:rgba(10,18,28,.95);
   border:1px solid rgba(120,190,255,.28); box-shadow:0 8px 26px rgba(0,0,0,.5); scrollbar-width:none; }
 #items::-webkit-scrollbar { display:none; }
 #catchips { display:flex; flex-wrap:wrap; gap:4px; }
@@ -3052,7 +3052,7 @@ const BAR = [
 const toolCancel = document.createElement('button');
 toolCancel.id = 'toolCancel';
 toolCancel.innerHTML = '✕ إلغاء';
-toolCancel.style.cssText = 'position:fixed;z-index:11;right:calc(12px + env(safe-area-inset-right));'
+toolCancel.style.cssText = 'position:fixed;z-index:24;right:calc(12px + env(safe-area-inset-right));'
   + 'bottom:calc(96px + env(safe-area-inset-bottom));display:none;padding:14px 20px;border-radius:16px;border:0;'
   + 'background:linear-gradient(180deg,#e8503d,#b93225);color:#fff;font:800 15px/1 system-ui;'
   + 'box-shadow:0 6px 20px rgba(180,40,25,.45);';
@@ -4539,8 +4539,8 @@ function addZoneBuilding(spec, x, z, rot, tint, type, floors) {
   if (pool.length) {
     const name = pool[Math.abs(Math.floor((x * 7.3 + z * 3.1 + floors * 1.7))) % pool.length];
     if (addImportedGeo(name, spec.w, spec.d, x, z, rot, tint)) {
-      const ex0 = Math.abs(Math.cos(rot)) > 0.5 ? spec.w : spec.d;
-      const ez0 = Math.abs(Math.cos(rot)) > 0.5 ? spec.d : spec.w;
+      const ex0 = Math.abs(Math.cos(rot)) * spec.w + Math.abs(Math.sin(rot)) * spec.d;
+      const ez0 = Math.abs(Math.sin(rot)) * spec.w + Math.abs(Math.cos(rot)) * spec.d;
       const entry0 = arguments[7] || null;
       if (!entry0) ZBUILT.push({ x, z, ex: ex0, ez: ez0, type, floors, rot, tint, tpl: name });
       ZSTATS.buildings++;
@@ -4674,9 +4674,11 @@ function attemptGrowth() {
     // face the street: front (+Z local) looks at the nearest road point
     const nx = nr.px - cx, nz = nr.pz - cz;
     if (Math.abs(nx) < 0.001 && Math.abs(nz) < 0.001) continue;
-    let rot = Math.atan2(nx, nz);
-    rot = Math.round(rot / (Math.PI / 2)) * (Math.PI / 2);
-    const alongX = Math.abs(Math.cos(rot)) > 0.5;
+    // sit parallel to the street: use the heading of the road segment nearest the plot,
+    // not a 90-degree snap, so a diagonal road gets diagonal frontages
+    let rot = Math.atan2(nz, nx);
+    if (Math.hypot(nr.dx || 0, nr.dz || 0) > 0.5) rot = Math.atan2(nr.dz, nr.dx);
+    let alongX = Math.abs(Math.cos(rot)) > 0.5;
     const maxW = Math.max(1, Math.round(nr.dist > 0 ? (nr.dist - 2) / ZCELL : 1));
     let wCells = 1 + Math.floor(Math.random() * 4);
     let dCells = Math.random() > 0.45 ? 3 : 2;
@@ -4704,6 +4706,22 @@ function attemptGrowth() {
       const bd = Math.max(4.2, dCells * ZCELL - 1.6);
       const spec = pickSpec(type, bw, bd, (i * 31 + k * 17 + ZSTATS.buildings * 7.13));
       const tint = zoneTint(type, i * 3.7 + k * 1.3 + ZSTATS.buildings * 0.61);
+      // the rotated footprint must still clear the carriageway; if it cannot, snap to the axis
+      {
+        // the shell itself is 0.86 of the plot, so test the shell corners, not the plot corners
+        const hw = bw * 0.43, hd = bd * 0.43;
+        const ca = Math.cos(rot), sa = Math.sin(rot);
+        let minD = 1e9;
+        for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
+          const wx = cx + sx * hw * ca - sz * hd * sa;
+          const wz = cz + sx * hw * sa + sz * hd * ca;
+          for (const rr of ROADS) minD = Math.min(minD, distToSeg(wx, wz, rr));
+        }
+        if (minD < (typeof ROAD_W === 'number' ? ROAD_W / 2 + 0.3 : 5.5)) {
+          rot = Math.round(rot / (Math.PI / 2)) * (Math.PI / 2);
+          alongX = Math.abs(Math.cos(rot)) > 0.5;
+        }
+      }
       const started = startConstruction(spec, cx, cz, rot, tint, type, wc, dCells, alongX);
       if (!started) break;   // no crane free: leave the cells zoned for the next tick
       // the plot belongs to the building now: clear the cells it covers
@@ -5644,6 +5662,55 @@ window.__dbg = function () {
   window.__cityPanel = { open: () => toggle(true), close: () => toggle(false) };
 })();
 
+// ---------------------------------------------------------------- diagonal-road alignment test (?diag=1)
+// builds a real 34-degree avenue, paints homes beside it, forces growth, then measures every
+// finished plot against the heading of the road segment nearest to it.
+(function () {
+  const q = new URLSearchParams(location.search);
+  if (!q.get('diag')) return;
+  setTimeout(() => {
+    try {
+      ROADS.push({ x1: -46, z1: -30, x2: 46, z2: 32, cost: 0 });
+      if (typeof rebuildRoads === 'function') rebuildRoads();
+      setZoneMode(true);
+      zoneType = 'R';
+      const nx = 62, nz = -92, L = Math.hypot(nx, nz);
+      let painted = 0;
+      for (let n = 0; n < 2600; n++) {
+        const t = Math.random();
+        const bx = -46 + 92 * t, bz = -30 + 62 * t;
+        const off = (Math.random() < 0.5 ? -1 : 1) * (14 + Math.random() * 14);
+        if (paintZone(bx + (nx / L) * off, bz + (nz / L) * off)) painted++;
+      }
+      zoneDemand.R = 1;
+      for (let n = 0; n < 60; n++) attemptGrowth();
+      const roadAng = Math.atan2(32 - (-30), 46 - (-46));
+      let worst = 0, aligned = 0, checked = 0;
+      for (const b of ZBUILT) {
+        if (b.rot === undefined) continue;
+        const nr = nearestRoad(b.x, b.z);
+        if (!nr || !(Math.hypot(nr.dx || 0, nr.dz || 0) > 0.5)) continue;
+        const seg = Math.atan2(nr.dz, nr.dx);
+        let d = Math.abs(((b.rot - seg) % Math.PI + Math.PI) % Math.PI);
+        d = Math.min(d, Math.PI - d);
+        const deg = d * 180 / Math.PI;
+        checked++;
+        if (deg < 3) aligned++;
+        worst = Math.max(worst, deg);
+      }
+      if (typeof camera !== 'undefined' && typeof controls !== 'undefined') {
+        camera.position.set(0, 58, 74);
+        controls.target.set(0, 0, 0);
+        controls.update();
+      }
+      if (q.get('zpanel') === '0') setZoneMode(false);
+      document.title = 'DIAG road=' + (roadAng * 180 / Math.PI).toFixed(1) + 'deg painted=' + painted
+        + ' built=' + ZSTATS.buildings + ' checked=' + checked + ' aligned=' + aligned
+        + ' worstErr=' + worst.toFixed(1) + 'deg';
+    } catch (e) { document.title = 'DIAG ERROR ' + e.message; }
+  }, 2600);
+})();
+
 // ---------------------------------------------------------------- controls
 const qLock = new URLSearchParams(location.search).get('q');
 const controls = new OrbitControls(camera, renderer.domElement);
@@ -5691,7 +5758,7 @@ function updateHud(now) {
   hudState.tris = info.triangles;
   hudState.calls = info.calls;
   hudEl.textContent = 'FPS ' + String(hudState.fps).padStart(3, ' ') + '  ·  ' + hudState.ms.toFixed(1) + ' ms\n'
-    + (hudState.tris / 1000).toFixed(0) + 'k tris  ·  ' + hudState.calls + ' calls  ·  ' + quality + '  ·  v71' + (placedItems.length ? '·' + placedItems.length : '');
+    + (hudState.tris / 1000).toFixed(0) + 'k tris  ·  ' + hudState.calls + ' calls  ·  ' + quality + '  ·  v72' + (placedItems.length ? '·' + placedItems.length : '');
   hudEl.className = hudState.fps < 30 ? 'warn' : '';
 }
 const STARTED_AT = performance.now();
