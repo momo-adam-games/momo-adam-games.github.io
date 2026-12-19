@@ -71,7 +71,7 @@
 <div id="app"></div>
 <div id="hud">starting…</div>
 <div id="loading"><div id="loadstate"></div><div>building city block…</div><div class="bar"><i></i></div></div>
-<div id="ver">v45</div>
+<div id="ver">v47</div>
 <div id="err"></div>
 <script type="importmap">
 { "imports": {
@@ -3919,11 +3919,73 @@ setInterval(() => {
 setInterval(() => {
   try {
     controls.enablePan = !tool;
-    const R = 150;
+    const R = (typeof WORLD_R !== 'undefined' ? WORLD_R : 420);
     controls.target.x = Math.max(-R, Math.min(R, controls.target.x));
     controls.target.z = Math.max(-R, Math.min(R, controls.target.z));
   } catch (e) {}
 }, 250);
+// ---- minimap: where you are on the whole map, tap to jump
+const WORLD_R = 420;
+(function () {
+  const cv = document.createElement('canvas');
+  cv.id = 'minimap';
+  const S = 108;
+  cv.width = S; cv.height = S;
+  cv.style.cssText = 'position:fixed;z-index:10;left:calc(10px + env(safe-area-inset-left));'
+    + 'top:calc(104px + env(safe-area-inset-top));width:' + S + 'px;height:' + S + 'px;border-radius:12px;'
+    + 'background:rgba(10,18,28,.82);border:1px solid rgba(120,190,255,.3);box-shadow:0 4px 14px rgba(0,0,0,.35);';
+  document.body.appendChild(cv);
+  const g = cv.getContext('2d');
+  const w2m = (x) => (x + WORLD_R) / (2 * WORLD_R) * S;
+  const m2w = (px) => (px / S) * 2 * WORLD_R - WORLD_R;
+  function draw() {
+    g.clearRect(0, 0, S, S);
+    g.fillStyle = 'rgba(120,90,60,.35)';
+    g.fillRect(0, 0, S, S);
+    if (typeof ROADS !== 'undefined') {
+      g.strokeStyle = '#e6eef6';
+      g.lineWidth = 1.6;
+      for (const r of ROADS) {
+        g.beginPath();
+        if (r.pts && r.pts.length > 2) {
+          r.pts.forEach((p, i) => (i ? g.lineTo(w2m(p.x), w2m(p.z)) : g.moveTo(w2m(p.x), w2m(p.z))));
+        } else {
+          g.moveTo(w2m(r.x1), w2m(r.z1));
+          g.lineTo(w2m(r.x2), w2m(r.z2));
+        }
+        g.stroke();
+      }
+    }
+    if (typeof placedItems !== 'undefined') {
+      g.fillStyle = '#8fd6ff';
+      for (const o of placedItems) {
+        if (!o || !o.position) continue;
+        g.fillRect(w2m(o.position.x) - 1, w2m(o.position.z) - 1, 2, 2);
+      }
+    }
+    // camera marker + view cone
+    const cx = w2m(camera.position.x), cz = w2m(camera.position.z);
+    const tx = w2m(controls.target.x), tz = w2m(controls.target.z);
+    g.strokeStyle = 'rgba(255,230,120,.85)';
+    g.lineWidth = 1.2;
+    g.beginPath(); g.moveTo(cx, cz); g.lineTo(tx, tz); g.stroke();
+    g.fillStyle = '#ffe066';
+    g.beginPath(); g.arc(tx, tz, 2.2, 0, Math.PI * 2); g.fill();
+  }
+  setInterval(draw, 500);
+  const jump = (ev) => {
+    const rect = cv.getBoundingClientRect();
+    const px = (ev.clientX - rect.left) / rect.width * S;
+    const pz = (ev.clientY - rect.top) / rect.height * S;
+    const wx = m2w(px), wz = m2w(pz);
+    controls.target.set(wx, 0, wz);
+    const off = camera.position.clone().sub(controls.target);
+    camera.position.copy(controls.target).add(off);
+    controls.update();
+    ev.stopPropagation(); ev.preventDefault();
+  };
+  cv.addEventListener('pointerup', jump);
+})();
 // ---- real fullscreen toggle (requested inside the click gesture)
 (function () {
   const b = document.createElement('button');
@@ -4041,7 +4103,7 @@ function updateHud(now) {
   hudState.tris = info.triangles;
   hudState.calls = info.calls;
   hudEl.textContent = 'FPS ' + String(hudState.fps).padStart(3, ' ') + '  ·  ' + hudState.ms.toFixed(1) + ' ms\n'
-    + (hudState.tris / 1000).toFixed(0) + 'k tris  ·  ' + hudState.calls + ' calls  ·  ' + quality + '  ·  v45' + (placedItems.length ? '·' + placedItems.length : '');
+    + (hudState.tris / 1000).toFixed(0) + 'k tris  ·  ' + hudState.calls + ' calls  ·  ' + quality + '  ·  v47' + (placedItems.length ? '·' + placedItems.length : '');
   hudEl.className = hudState.fps < 30 ? 'warn' : '';
 }
 function adaptQuality() {
