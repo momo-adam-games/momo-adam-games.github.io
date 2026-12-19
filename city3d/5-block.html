@@ -71,7 +71,7 @@
 <div id="app"></div>
 <div id="hud">starting…</div>
 <div id="loading"><div id="loadstate"></div><div>building city block…</div><div class="bar"><i></i></div></div>
-<div id="ver">v34</div>
+<div id="ver">v35</div>
 <div id="err"></div>
 <script type="importmap">
 { "imports": {
@@ -1575,11 +1575,12 @@ function dragCost(w, d) {
 }
 function dragPop(w, d) {
   const it = ALL_ITEMS[tool]; if (!it || !it.pop) return 0;
+  const occ = (typeof occupancy === 'number' ? occupancy : 0.88);
   const u2 = unitCount(w, d);
-  if (u2 > 1) return it.pop * u2;
+  if (u2 > 1) return Math.round(it.pop * u2 * occ);
   const g = ghostForItem(tool);
   const base = Math.max(1, (g ? g.w : 8) * (g ? g.d : 8));
-  return Math.max(0, Math.round(it.pop * (w * d) / base));
+  return Math.max(0, Math.round(it.pop * (w * d) / base * occ));
 }
 function updateDragGhost() {
   const w = drawState.w, d = drawState.d;
@@ -3744,7 +3745,7 @@ function updateHud(now) {
   hudState.tris = info.triangles;
   hudState.calls = info.calls;
   hudEl.textContent = 'FPS ' + String(hudState.fps).padStart(3, ' ') + '  ·  ' + hudState.ms.toFixed(1) + ' ms\n'
-    + (hudState.tris / 1000).toFixed(0) + 'k tris  ·  ' + hudState.calls + ' calls  ·  ' + quality + '  ·  v34' + (placedItems.length ? '·' + placedItems.length : '');
+    + (hudState.tris / 1000).toFixed(0) + 'k tris  ·  ' + hudState.calls + ' calls  ·  ' + quality + '  ·  v35' + (placedItems.length ? '·' + placedItems.length : '');
   hudEl.className = hudState.fps < 30 ? 'warn' : '';
 }
 function adaptQuality() {
