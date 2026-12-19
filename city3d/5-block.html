@@ -99,7 +99,7 @@
 </script>
 <div id="hud">starting…</div>
 <div id="loading"><div id="loadstate"></div><div>building city block…</div><div class="bar"><i></i></div></div>
-<div id="ver">v76</div>
+<div id="ver">v77</div>
 <div id="err"></div>
 <script type="importmap">
 { "imports": {
@@ -1636,7 +1636,9 @@ canvasEl.addEventListener('pointerup', (e) => {
 // corner, dragging sets width x depth, lifting the finger commits.
 const drawState = { on: false, x0: 0, z0: 0, x1: 0, z1: 0, w: 0, d: 0 };
 const MIN_SIDE = 6, MAX_SIDE = 60;
+const NEAR_ROAD_M = 10;   // how close the footprint edge must be to the road edge
 const sizeHud = document.createElement('div');
+sizeHud.id = 'sizeHud';
 sizeHud.style.cssText = 'position:fixed;left:50%;top:40%;transform:translate(-50%,-130%);background:rgba(8,12,16,.82);color:#eaf6ee;padding:10px 16px;border-radius:14px;font:700 17px/1.55 system-ui,sans-serif;display:none;z-index:45;direction:rtl;border:1px solid rgba(255,255,255,.18);white-space:nowrap;text-align:center;box-shadow:0 6px 20px rgba(0,0,0,.35)';
 document.body.appendChild(sizeHud);
 // flat 1 m grid rectangle that follows the ground (no 3D box in build mode)
@@ -1660,8 +1662,7 @@ rectLine.visible = false; rectLine.renderOrder = 5; scene.add(rectLine);
 // confirm / cancel bar shown after the finger lifts
 const commitBar = document.createElement('div');
 commitBar.style.cssText = 'position:fixed;left:50%;transform:translateX(-50%);bottom:150px;display:none;gap:10px;z-index:46;direction:rtl';
-commitBar.innerHTML = '<button id="rectOk" style="min-width:104px;height:46px;border-radius:12px;border:none;background:#1f9d55;color:#fff;font:700 16px system-ui;box-shadow:0 4px 14px rgba(0,0,0,.3)">تم</button>' +
-  '<button id="rectNo" style="min-width:104px;height:46px;border-radius:12px;border:1px solid rgba(255,255,255,.2);background:#2a3138;color:#e9eef2;font:700 16px system-ui">إلغاء</button>';
+commitBar.innerHTML = '<button id="rectOk" style="min-width:120px;height:46px;border-radius:12px;border:none;background:#1f9d55;color:#fff;font:700 16px system-ui;box-shadow:0 4px 14px rgba(0,0,0,.3)">تم</button>';
 document.body.appendChild(commitBar);
 let pendingRect = null;
 function clearRect() {
@@ -1715,7 +1716,7 @@ document.getElementById('rectOk').addEventListener('click', (ev) => {
   clearRect();
   if (made) exitBuild(); else toast(placeWhyText(window.__placeWhy));
 });
-document.getElementById('rectNo').addEventListener('click', (ev) => { ev.stopPropagation(); clearRect(); });
+window.__clearRect = clearRect;
 window.__dragMode = new URLSearchParams(location.search).get('drag') !== '0';
 function buildToolActive() {
   return !!(window.__dragMode && tool && tool !== 'road' && typeof ALL_ITEMS !== 'undefined' && ALL_ITEMS[tool]);
@@ -1796,6 +1797,23 @@ function clampSeg2(x, z, ax, az, bx, bz) {
   if (!l2) return 0;
   return Math.max(0, Math.min(1, ((x - ax) * vx + (z - az) * vz) / l2));
 }
+// distance in metres from the nearest edge of the rotated footprint to the road edge
+function footprintRoadGap(cx, cz, w, d, rot) {
+  const hw = Math.max(0.5, w / 2), hd = Math.max(0.5, d / 2);
+  const ca = Math.cos(rot || 0), sa = Math.sin(rot || 0);
+  let best = 1e9;
+  const N = 10;
+  for (let i = 0; i <= N; i++) {
+    const u = -hw + (2 * hw) * i / N;
+    const v = -hd + (2 * hd) * i / N;
+    for (const s2 of [-1, 1]) {
+      const px1 = cx + u * ca - s2 * hd * sa, pz1 = cz + u * sa + s2 * hd * ca;
+      const px2 = cx + s2 * hw * ca - v * sa, pz2 = cz + s2 * hw * sa + v * ca;
+      best = Math.min(best, roadDist(px1, pz1), roadDist(px2, pz2));
+    }
+  }
+  return Math.max(0, best - (typeof ROAD_W2 === 'number' ? ROAD_W2 / 2 : 0));
+}
 function updateDragGhost() {
   const w = drawState.w, d = drawState.d;
   let cx = (drawState.x0 + drawState.x1) / 2, cz = (drawState.z0 + drawState.z1) / 2;
@@ -1813,11 +1831,15 @@ function updateDragGhost() {
   const rot = pushed.rot || 0;
   drawState.pushed = { x: cx, z: cz, rot };
   const why = tooSmall ? 'small' : footprintBlocked(cx, cz, w, d, rot);
-  const near = roadDist(cx, cz) <= 10 + ROAD_W2 / 2;
+  // measured from the nearest edge of the rotated footprint to the road edge, in metres
+  const gap = footprintRoadGap(cx, cz, w, d, rot);
+  const near = gap <= NEAR_ROAD_M;
   const yellow = !why && !near;
   drawRect(cx, cz, w, d, !why && near, yellow, rot);
+  const gapTxt = 'أقرب حد للطريق: ' + gap.toFixed(1) + ' م (المسموح ' + NEAR_ROAD_M + ' م)';
   showHud(cx, cz, w, d, !why && near, yellow,
-    tooSmall ? 'أصغر من ' + MIN_SIDE + 'م' : why === 'road' ? 'على الطريق' : why === 'occupied' ? 'مكان مشغول' : (!near ? 'بعيد عن الطريق' : ''));
+    tooSmall ? 'أصغر من ' + MIN_SIDE + 'م' : why === 'road' ? 'على الطريق' : why === 'occupied' ? 'مكان مشغول'
+      : (!near ? 'بعيد عن الطريق — ' + gapTxt : gapTxt));
 }
 canvasEl.addEventListener('pointerdown', (e) => {
   window.__pd = (window.__pd || 0) + 1;
@@ -2547,13 +2569,13 @@ window.__build = { place, undoLast, addRoadTile, roadTiles, camGoal, get money()
   const undoBtn = document.createElement('button');
   undoBtn.id = 'undoBtn';
   undoBtn.textContent = '↩︎ تراجع';
-  undoBtn.style.cssText = btnStyle + ';left:calc(10px + env(safe-area-inset-left));top:calc(268px + env(safe-area-inset-top))';
+  undoBtn.style.cssText = btnStyle + ';right:calc(10px + env(safe-area-inset-right));top:calc(66px + env(safe-area-inset-top))';
   document.body.appendChild(undoBtn);
 
   const qBtn = document.createElement('button');
   qBtn.id = 'qualityBtn';
   qBtn.textContent = 'جودة: عالية';
-  qBtn.style.cssText = btnStyle + ';left:calc(10px + env(safe-area-inset-left));top:calc(310px + env(safe-area-inset-top))';
+  qBtn.style.cssText = btnStyle + ';right:calc(10px + env(safe-area-inset-right));top:calc(112px + env(safe-area-inset-top))';
   document.body.appendChild(qBtn);
 
   function dropOccupied(o) {
@@ -3288,6 +3310,7 @@ toolCancel.style.cssText = 'position:fixed;z-index:24;right:calc(12px + env(safe
 toolCancel.addEventListener('click', (ev) => {
   ev.stopPropagation(); ev.preventDefault();
   if (window.__roadCancel) window.__roadCancel();
+  if (window.__clearRect) window.__clearRect();
   if (window.__exitBuild) window.__exitBuild();
   closePanel(); setBarActive(null);
 });
@@ -4241,10 +4264,9 @@ hintEl.id = 'buildHint';
 hintEl.style.cssText = 'position:fixed;z-index:9;bottom:96px;left:50%;transform:translateX(-50%);display:none;align-items:center;gap:10px;'
   + 'padding:8px 12px;border-radius:14px;background:rgba(12,22,34,.93);border:1px solid rgba(120,190,255,.35);'
   + 'color:#e8f4ff;font:600 12.5px/1.25 system-ui;box-shadow:0 6px 18px rgba(0,0,0,.45);max-width:88vw;';
-hintEl.innerHTML = '<span id="buildHintTxt"></span><button id="buildHintNo" style="flex:0 0 auto;padding:7px 13px;border-radius:10px;'
-  + 'border:1px solid rgba(255,140,120,.55);background:rgba(190,60,45,.9);color:#fff;font:700 12px/1 system-ui;">إلغاء</button>';
+hintEl.innerHTML = '<span id="buildHintTxt"></span>';
 document.body.appendChild(hintEl);
-hintEl.querySelector('#buildHintNo').addEventListener('click', (e) => { e.stopPropagation(); if (window.__exitBuild) window.__exitBuild(); });
+
 window.__hint = function (k) {
   const eb = document.getElementById('exitbuild');
   if (eb) eb.style.display = k ? 'none' : '';
@@ -6213,7 +6235,7 @@ function updateHud(now) {
   hudState.tris = info.triangles;
   hudState.calls = info.calls;
   hudEl.textContent = 'FPS ' + String(hudState.fps).padStart(3, ' ') + '  ·  ' + hudState.ms.toFixed(1) + ' ms\n'
-    + (hudState.tris / 1000).toFixed(0) + 'k tris  ·  ' + hudState.calls + ' calls  ·  ' + quality + '  ·  v76' + (placedItems.length ? '·' + placedItems.length : '');
+    + (hudState.tris / 1000).toFixed(0) + 'k tris  ·  ' + hudState.calls + ' calls  ·  ' + quality + '  ·  v77' + (placedItems.length ? '·' + placedItems.length : '');
   hudEl.className = hudState.fps < 30 ? 'warn' : '';
 }
 const STARTED_AT = performance.now();
