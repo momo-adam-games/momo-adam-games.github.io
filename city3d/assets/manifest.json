@@ -1,5 +1,5 @@
 {
- "version": "v54",
+ "version": "v60",
  "license": "CC0 1.0",
  "source": "Kenney (kenney.nl) via github.com/shorepine/kenney",
  "note": "colormap.png atlas embedded in each GLB as a data URI",
@@ -162,6 +162,102 @@
    "file": "ind-b.glb",
    "bytes": 211608,
    "kit": "city-industrial",
+   "license": "CC0"
+  },
+  {
+   "name": "sub-g",
+   "type": "res",
+   "file": "sub-g.glb",
+   "bytes": 109304,
+   "kit": "kenney",
+   "license": "CC0"
+  },
+  {
+   "name": "sub-i",
+   "type": "res",
+   "file": "sub-i.glb",
+   "bytes": 85476,
+   "kit": "kenney",
+   "license": "CC0"
+  },
+  {
+   "name": "sub-j",
+   "type": "res",
+   "file": "sub-j.glb",
+   "bytes": 115220,
+   "kit": "kenney",
+   "license": "CC0"
+  },
+  {
+   "name": "sub-k",
+   "type": "res",
+   "file": "sub-k.glb",
+   "bytes": 104860,
+   "kit": "kenney",
+   "license": "CC0"
+  },
+  {
+   "name": "sub-l",
+   "type": "res",
+   "file": "sub-l.glb",
+   "bytes": 124940,
+   "kit": "kenney",
+   "license": "CC0"
+  },
+  {
+   "name": "sub-m",
+   "type": "res",
+   "file": "sub-m.glb",
+   "bytes": 112700,
+   "kit": "kenney",
+   "license": "CC0"
+  },
+  {
+   "name": "sub-n",
+   "type": "res",
+   "file": "sub-n.glb",
+   "bytes": 155172,
+   "kit": "kenney",
+   "license": "CC0"
+  },
+  {
+   "name": "sub-o",
+   "type": "res",
+   "file": "sub-o.glb",
+   "bytes": 130132,
+   "kit": "kenney",
+   "license": "CC0"
+  },
+  {
+   "name": "sub-p",
+   "type": "res",
+   "file": "sub-p.glb",
+   "bytes": 124968,
+   "kit": "kenney",
+   "license": "CC0"
+  },
+  {
+   "name": "sub-q",
+   "type": "res",
+   "file": "sub-q.glb",
+   "bytes": 114340,
+   "kit": "kenney",
+   "license": "CC0"
+  },
+  {
+   "name": "sub-r",
+   "type": "res",
+   "file": "sub-r.glb",
+   "bytes": 104252,
+   "kit": "kenney",
+   "license": "CC0"
+  },
+  {
+   "name": "sub-s",
+   "type": "res",
+   "file": "sub-s.glb",
+   "bytes": 118880,
+   "kit": "kenney",
    "license": "CC0"
   }
  ]
