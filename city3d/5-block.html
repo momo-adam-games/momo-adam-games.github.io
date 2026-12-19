@@ -1139,7 +1139,7 @@ function groundAt(clientX, clientY, out) {
 }
 // capture phase: while painting roads, keep OrbitControls out of the gesture
 canvasEl.addEventListener('pointerdown', (e) => {
-  if (tool !== 'road') return;
+  if (tool !== 'road' || window.__roadV2) return;
   e.stopPropagation();
   e.preventDefault();
   controls.enabled = false;
@@ -1150,14 +1150,14 @@ canvasEl.addEventListener('pointerdown', (e) => {
   }
 }, true);
 canvasEl.addEventListener('pointermove', (e) => {
-  if (tool !== 'road') return;
+  if (tool !== 'road' || window.__roadV2) return;
   e.stopPropagation();
   if (!groundAt(e.clientX, e.clientY, hitPoint)) return;
   updatePreview(hitPoint.x, hitPoint.z);
   if (painting) addRoadTile(Math.round(hitPoint.x / TILE), Math.round(hitPoint.z / TILE));
 }, true);
 canvasEl.addEventListener('pointerup', (e) => {
-  if (tool !== 'road') return;
+  if (tool !== 'road' || window.__roadV2) return;
   e.stopPropagation();
   painting = false;
   controls.enabled = true;
@@ -1165,7 +1165,7 @@ canvasEl.addEventListener('pointerup', (e) => {
 
 canvasEl.addEventListener('pointerdown', (e) => {
   downAt = { x: e.clientX, y: e.clientY, t: performance.now() };
-  if (tool === 'road') {
+  if (tool === 'road' && !window.__roadV2) {
     painting = true;
     controls.enabled = false;
     if (groundAt(e.clientX, e.clientY, hitPoint)) {
@@ -1236,6 +1236,7 @@ function addRoadTile(gx, gz) {
   return true;
 }
 function onRoad(x, z) {
+  if (typeof roadHit === 'function') return roadHit(x, z);
   return roadTiles.has(tileKey(Math.round(x / TILE), Math.round(z / TILE)));
 }
 
@@ -2193,7 +2194,7 @@ roadBtn.textContent = 'طريق';
 roadBtn.addEventListener('click', () => { tool = 'road'; });
 const undoBtn = document.createElement('button');
 undoBtn.textContent = 'رجوع';
-undoBtn.addEventListener('click', () => undoLast());
+undoBtn.addEventListener('click', () => (window.__undo ? window.__undo() : undoLast()));
 const statsBtn = document.createElement('button');
 statsBtn.textContent = 'إحصاء';
 statsBtn.addEventListener('click', () => toggleStats());
@@ -2227,6 +2228,210 @@ if (new URLSearchParams(location.search).get('demo2')) {
   plan.forEach(([id, x, z]) => placeAny(id, x, z));
   for (let gx = -8; gx <= 8; gx++) addRoadTile(gx, 0);
   recalcCity();
+}
+
+// ---------------------------------------------------------------- roads v2: segments
+window.__roadV2 = true;
+const ROAD_W2 = 8;
+const SEG_COST = 12;          // per metre
+const ROADS = [];
+const roadAsphalt = new THREE.MeshStandardMaterial({ map: M.asphalt.map, normalMap: M.asphalt.normalMap, roughnessMap: M.asphalt.roughnessMap, roughness: 1, metalness: 0, color: 0x6f767c });
+const walkMat2 = new THREE.MeshStandardMaterial({ color: 0xb9b3a6, roughness: 0.95, metalness: 0 });
+const lineMat = new THREE.MeshBasicMaterial({ color: 0xf2f2ee });
+const unitPlane = new THREE.PlaneGeometry(1, 1);
+unitPlane.rotateX(-Math.PI / 2);
+const segMesh = new THREE.InstancedMesh(unitPlane, roadAsphalt, 400);
+const walkMesh2 = new THREE.InstancedMesh(unitPlane, walkMat2, 800);
+const dashGeo2 = new THREE.PlaneGeometry(1, 1);
+dashGeo2.rotateX(-Math.PI / 2);
+const dashMesh2 = new THREE.InstancedMesh(dashGeo2, lineMat, 3000);
+const junctionGeo = new THREE.CircleGeometry(ROAD_W2 / 2 + 0.15, 24);
+junctionGeo.rotateX(-Math.PI / 2);
+const junctionMesh2 = new THREE.InstancedMesh(junctionGeo, roadAsphalt, 200);
+for (const m of [segMesh, walkMesh2, dashMesh2, junctionMesh2]) {
+  m.receiveShadow = true; m.castShadow = false; m.count = 0; m.frustumCulled = false; scene.add(m);
+}
+
+function rebuildRoads() {
+  let si = 0, wi = 0, di = 0, ji = 0;
+  const ends = {};
+  for (const r of ROADS) {
+    const dx = r.x2 - r.x1, dz = r.z2 - r.z1;
+    const len = Math.hypot(dx, dz);
+    if (len < 0.5) continue;
+    const ang = Math.atan2(dx, dz);
+    const mx = (r.x1 + r.x2) / 2, mz = (r.z1 + r.z2) / 2;
+    dummy.position.set(mx, 0.06, mz);
+    dummy.rotation.set(0, ang, 0);
+    dummy.scale.set(ROAD_W2, 1, len);
+    dummy.updateMatrix();
+    segMesh.setMatrixAt(si++, dummy.matrix);
+    for (const s of [-1, 1]) {
+      const ox = Math.cos(ang) * s * (ROAD_W2 / 2 + 0.85);
+      const oz = -Math.sin(ang) * s * (ROAD_W2 / 2 + 0.85);
+      dummy.position.set(mx + ox, 0.11, mz + oz);
+      dummy.rotation.set(0, ang, 0);
+      dummy.scale.set(1.7, 1, len);
+      dummy.updateMatrix();
+      walkMesh2.setMatrixAt(wi++, dummy.matrix);
+    }
+    const n = Math.max(1, Math.floor(len / 6));
+    for (let i = 0; i < n; i++) {
+      const t = (i + 0.5) / n;
+      dummy.position.set(r.x1 + dx * t, 0.075, r.z1 + dz * t);
+      dummy.rotation.set(0, ang, 0);
+      dummy.scale.set(0.22, 1, 2.6);
+      dummy.updateMatrix();
+      dashMesh2.setMatrixAt(di++, dummy.matrix);
+    }
+    for (const p of [[r.x1, r.z1], [r.x2, r.z2]]) {
+      const k = Math.round(p[0]) + ',' + Math.round(p[1]);
+      ends[k] = (ends[k] || 0) + 1;
+    }
+  }
+  for (const k of Object.keys(ends)) {
+    if (ends[k] < 2) continue;
+    const [x, z] = k.split(',').map(Number);
+    dummy.position.set(x, 0.07, z);
+    dummy.rotation.set(0, 0, 0);
+    dummy.scale.set(1, 1, 1);
+    dummy.updateMatrix();
+    junctionMesh2.setMatrixAt(ji++, dummy.matrix);
+  }
+  segMesh.count = si; walkMesh2.count = wi; dashMesh2.count = di; junctionMesh2.count = ji;
+  segMesh.instanceMatrix.needsUpdate = true; walkMesh2.instanceMatrix.needsUpdate = true;
+  dashMesh2.instanceMatrix.needsUpdate = true; junctionMesh2.instanceMatrix.needsUpdate = true;
+}
+
+function distToSeg(px, pz, r) {
+  const dx = r.x2 - r.x1, dz = r.z2 - r.z1;
+  const l2 = dx * dx + dz * dz;
+  let t = l2 ? ((px - r.x1) * dx + (pz - r.z1) * dz) / l2 : 0;
+  t = Math.max(0, Math.min(1, t));
+  return Math.hypot(px - (r.x1 + dx * t), pz - (r.z1 + dz * t));
+}
+function roadHit(x, z) {
+  for (const r of ROADS) if (distToSeg(x, z, r) <= ROAD_W2 / 2 + 1.5) return true;
+  return false;
+}
+window.__roads = ROADS;
+
+// preview mesh + label
+const roadPrevMat = new THREE.MeshBasicMaterial({ color: 0x5fd08a, transparent: true, opacity: 0.42, depthWrite: false });
+const roadPrevMesh = new THREE.Mesh(unitPlane, roadPrevMat);
+roadPrevMesh.visible = false;
+roadPrevMesh.renderOrder = 3;
+scene.add(roadPrevMesh);
+const roadTip = document.createElement('div');
+roadTip.style.cssText = 'position:fixed;z-index:8;padding:5px 9px;border-radius:9px;font-size:11.5px;font-weight:600;'
+  + 'background:rgba(10,18,28,.92);color:#eaf6ff;border:1px solid rgba(120,190,255,.3);pointer-events:none;display:none;';
+document.body.appendChild(roadTip);
+
+let rdStart = null, rdCur = null, rdDragging = false;
+function snapPoint(x, z, from) {
+  let sx = Math.round(x / 2) * 2, sz = Math.round(z / 2) * 2;
+  if (from) {
+    const dx = sx - from.x, dz = sz - from.z;
+    const len = Math.hypot(dx, dz);
+    if (len > 3) {
+      const ang = Math.atan2(dz, dx);
+      const step = Math.PI / 4;
+      const snapped = Math.round(ang / step) * step;
+      if (Math.abs(ang - snapped) < 0.14) {
+        sx = from.x + Math.cos(snapped) * len;
+        sz = from.z + Math.sin(snapped) * len;
+      }
+    }
+  }
+  // snap to existing road ends
+  for (const r of ROADS) {
+    for (const p of [[r.x1, r.z1], [r.x2, r.z2]]) {
+      if (Math.hypot(p[0] - sx, p[1] - sz) < 4) { sx = p[0]; sz = p[1]; }
+    }
+  }
+  return { x: sx, z: sz };
+}
+function updateRoadPreview(px, pz) {
+  if (!rdStart) return;
+  const a = rdStart, b = rdCur;
+  const len = Math.hypot(b.x - a.x, b.z - a.z);
+  const cost = Math.round(len * SEG_COST);
+  const ok = money >= cost && len > 4;
+  roadPrevMat.color.setHex(ok ? 0x5fd08a : 0xe0644f);
+  roadPrevMesh.visible = len > 0.5;
+  roadPrevMesh.position.set((a.x + b.x) / 2, 0.09, (a.z + b.z) / 2);
+  roadPrevMesh.rotation.set(0, Math.atan2(b.x - a.x, b.z - a.z), 0);
+  roadPrevMesh.scale.set(ROAD_W2, 1, Math.max(0.5, len));
+  roadTip.style.display = 'block';
+  roadTip.style.left = Math.min(window.innerWidth - 150, Math.max(8, px + 12)) + 'px';
+  roadTip.style.top = Math.max(8, pz - 42) + 'px';
+  roadTip.textContent = Math.round(len) + ' م · ' + cost.toLocaleString('en-US') + ' ج.م' + (ok ? '' : ' — الفلوس مش كفاية');
+  roadTip.style.color = ok ? '#eaf6ff' : '#ffb3a3';
+}
+const canvas2 = renderer.domElement;
+canvas2.addEventListener('pointerdown', (e) => {
+  if (tool !== 'road') return;
+  e.stopPropagation();
+  e.preventDefault();
+  controls.enabled = false;
+  if (!groundAt(e.clientX, e.clientY, hitPoint)) return;
+  rdStart = snapPoint(hitPoint.x, hitPoint.z, null);
+  rdCur = { x: rdStart.x, z: rdStart.z };
+  rdDragging = true;
+  updateRoadPreview(e.clientX, e.clientY);
+}, true);
+canvas2.addEventListener('pointermove', (e) => {
+  if (tool !== 'road' || !rdDragging) return;
+  e.stopPropagation();
+  if (!groundAt(e.clientX, e.clientY, hitPoint)) return;
+  rdCur = snapPoint(hitPoint.x, hitPoint.z, rdStart);
+  updateRoadPreview(e.clientX, e.clientY);
+}, true);
+canvas2.addEventListener('pointerup', (e) => {
+  if (tool !== 'road' || !rdDragging) return;
+  e.stopPropagation();
+  rdDragging = false;
+  controls.enabled = true;
+  roadPrevMesh.visible = false;
+  roadTip.style.display = 'none';
+  if (!rdStart || !rdCur) { rdStart = null; return; }
+  const len = Math.hypot(rdCur.x - rdStart.x, rdCur.z - rdStart.z);
+  const cost = Math.round(len * SEG_COST);
+  if (len > 4 && money >= cost) {
+    ROADS.push({ x1: rdStart.x, z1: rdStart.z, x2: rdCur.x, z2: rdCur.z, cost });
+    setMoney(money - cost);
+    rebuildRoads();
+    renderer.shadowMap.needsUpdate = true;
+  }
+  rdStart = null; rdCur = null;
+}, true);
+
+// undo removes a whole road segment first
+function undoRoadOrBuilding() {
+  if (ROADS.length) {
+    const r = ROADS.pop();
+    setMoney(money + (r.cost || 0));
+    rebuildRoads();
+    renderer.shadowMap.needsUpdate = true;
+    return;
+  }
+  undoLast();
+}
+window.__undo = undoRoadOrBuilding;
+
+// test network: a curve plus a crossing road
+if (new URLSearchParams(location.search).get('roads')) {
+  money = 999999; setMoney(money);
+  let px = -60, pz = -30;
+  for (let i = 0; i <= 10; i++) {
+    const a = i * 0.18;
+    const nx = px + Math.cos(a) * 12, nz = pz + Math.sin(a) * 12;
+    ROADS.push({ x1: px, z1: pz, x2: nx, z2: nz, cost: 0 });
+    px = nx; pz = nz;
+  }
+  ROADS.push({ x1: -20, z1: -70, x2: 20, z2: 30, cost: 0 });
+  ROADS.push({ x1: 10, z1: 10, x2: 70, z2: 10, cost: 0 });
+  rebuildRoads();
 }
 
 // ---------------------------------------------------------------- controls
