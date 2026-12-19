@@ -99,7 +99,7 @@
 </script>
 <div id="hud">starting…</div>
 <div id="loading"><div id="loadstate"></div><div>building city block…</div><div class="bar"><i></i></div></div>
-<div id="ver">v70</div>
+<div id="ver">v71</div>
 <div id="err"></div>
 <script type="importmap">
 { "imports": {
@@ -5062,7 +5062,26 @@ const SITE_MAX = 5;
 const matScaffold = new THREE.MeshStandardMaterial({ color: 0xb08a52, roughness: 0.9, metalness: 0.05 });
 const matSteel = new THREE.MeshStandardMaterial({ color: 0xd8d2c4, roughness: 0.55, metalness: 0.6 });
 const matBarrier = new THREE.MeshStandardMaterial({ color: 0xe2703a, roughness: 0.85 });
-const matFresh = new THREE.MeshStandardMaterial({ color: 0xcfc8bb, roughness: 0.95 });
+const matFresh = new THREE.MeshStandardMaterial({ color: 0xbdb6a9, roughness: 0.95 });
+
+// concrete for a rising shell: grey grain with one dark slab edge per tile,
+// so the floors read as floors instead of a flat white box
+const concreteCv = document.createElement('canvas');
+concreteCv.width = concreteCv.height = 128;
+(function () {
+  const g = concreteCv.getContext('2d');
+  g.fillStyle = '#c3bdb2';
+  g.fillRect(0, 0, 128, 128);
+  for (let i = 0; i < 1500; i++) {
+    const v = (148 + Math.random() * 82) | 0;
+    g.fillStyle = 'rgba(' + v + ',' + (v - 6) + ',' + (v - 15) + ',0.30)';
+    g.fillRect(Math.random() * 128, Math.random() * 128, 2, 2);
+  }
+  g.fillStyle = 'rgba(72,66,60,0.5)';
+  g.fillRect(0, 119, 128, 9);
+  g.fillStyle = 'rgba(255,255,255,0.10)';
+  g.fillRect(0, 0, 128, 3);
+})();
 
 function startConstruction(spec, x, z, rot, tint, type, wc, dCells, alongX) {
   if (SITES.length >= SITE_MAX) return false;
@@ -5096,8 +5115,13 @@ function startConstruction(spec, x, z, rot, tint, type, wc, dCells, alongX) {
     }
   }
 
-  // the rising shell: one box that grows a floor at a time
-  const shell = new THREE.Mesh(new THREE.BoxGeometry(ex * 0.86, 1, ez * 0.86), matFresh);
+  // the rising shell: one box that grows a floor at a time, concrete with a slab line per floor
+  const shellTex = new THREE.CanvasTexture(concreteCv);
+  shellTex.wrapS = shellTex.wrapT = THREE.RepeatWrapping;
+  shellTex.colorSpace = THREE.SRGBColorSpace;
+  shellTex.repeat.set(2, 1);
+  const shellMat = new THREE.MeshStandardMaterial({ map: shellTex, color: 0xd9d4ca, roughness: 0.92, metalness: 0.02 });
+  const shell = new THREE.Mesh(new THREE.BoxGeometry(ex * 0.86, 1, ez * 0.86), shellMat);
   shell.position.y = 0.3;
   shell.scale.y = 0.01;
   shell.castShadow = true;
@@ -5186,7 +5210,7 @@ function startConstruction(spec, x, z, rot, tint, type, wc, dCells, alongX) {
   document.body.appendChild(bar);
 
   const site = {
-    spec, x, z, rot, tint, type, entry, grp, shell, cols, scaff, barrier, crane, jibArm,
+    spec, x, z, rot, tint, type, entry, grp, shell, shellTex, cols, scaff, barrier, crane, jibArm,
     t0: performance.now(), dur: Math.min(40000, 18000 + spec.floors * 1300),
     bar, fill, ex, ez, H,
   };
@@ -5206,6 +5230,8 @@ function updateSites(now) {
       const rise = (p - 0.3) / 0.6;
       s.shell.scale.y = Math.max(0.01, rise * s.H);
       s.shell.position.y = 0.3 + (rise * s.H) / 2;
+      // one slab line every 3.3 m however tall the shell has grown
+      if (s.shellTex) s.shellTex.repeat.y = Math.max(0.4, s.shell.scale.y / 3.3);
     }
     s.jibArm.rotation.y = now * 0.0006;
     s.scaff.visible = p < 0.95;
@@ -5665,7 +5691,7 @@ function updateHud(now) {
   hudState.tris = info.triangles;
   hudState.calls = info.calls;
   hudEl.textContent = 'FPS ' + String(hudState.fps).padStart(3, ' ') + '  ·  ' + hudState.ms.toFixed(1) + ' ms\n'
-    + (hudState.tris / 1000).toFixed(0) + 'k tris  ·  ' + hudState.calls + ' calls  ·  ' + quality + '  ·  v70' + (placedItems.length ? '·' + placedItems.length : '');
+    + (hudState.tris / 1000).toFixed(0) + 'k tris  ·  ' + hudState.calls + ' calls  ·  ' + quality + '  ·  v71' + (placedItems.length ? '·' + placedItems.length : '');
   hudEl.className = hudState.fps < 30 ? 'warn' : '';
 }
 const STARTED_AT = performance.now();
