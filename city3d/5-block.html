@@ -2967,9 +2967,17 @@ function rebuildRoads() {
     for (const end of [0, 1]) {
       const ex = end ? r.x2 : r.x1, ez = end ? r.z2 : r.z1;
       const nx = end ? ux : -ux, nz = end ? uz : -uz;
+      if (L < 15) continue;              // short stubs keep square ends, no pill look
       let joined = false;
       for (const jn of joints) {
         if (Math.hypot(jn.x - ex, jn.z - ez) < 2.0) { joined = true; break; }
+      }
+      if (joined) continue;
+      // an end that lands on (or next to) another road is a junction, never a cap
+      for (let k = 0; k < ROADS.length && !joined; k++) {
+        if (k === i) continue;
+        const o = ROADS[k];
+        if (typeof distToSeg === 'function' && distToSeg(ex, ez, o) < HW + 1.2) joined = true;
       }
       if (joined) continue;
       const ang = Math.atan2(-nz, nx);
@@ -3256,7 +3264,7 @@ function updateHud(now) {
   hudState.tris = info.triangles;
   hudState.calls = info.calls;
   hudEl.textContent = 'FPS ' + String(hudState.fps).padStart(3, ' ') + '  ·  ' + hudState.ms.toFixed(1) + ' ms\n'
-    + (hudState.tris / 1000).toFixed(0) + 'k tris  ·  ' + hudState.calls + ' calls  ·  ' + quality + '  ·  v22' + (placedItems.length ? '·' + placedItems.length : '');
+    + (hudState.tris / 1000).toFixed(0) + 'k tris  ·  ' + hudState.calls + ' calls  ·  ' + quality + '  ·  v23' + (placedItems.length ? '·' + placedItems.length : '');
   hudEl.className = hudState.fps < 30 ? 'warn' : '';
 }
 function adaptQuality() {
